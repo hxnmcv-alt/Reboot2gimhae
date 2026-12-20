@@ -1143,6 +1143,9 @@ function buildSafeZone(server) {
   rocks.forEach(function (r) { obstacles.push({ type: 'rock', x: r[0], y: r[1], r: 26 * r[2], scale: r[2] }); });
   const bushes = [[1450, 1060, 0.9], [2950, 1060, 0.9], [1450, 2140, 0.9], [2950, 2140, 0.9], [1040, 1200, 0.9], [3360, 1200, 0.9], [1040, 2000, 0.9], [3360, 2000, 0.9], [1620, 960, 0.8], [2780, 960, 0.8], [1050, 900, 0.8], [3350, 900, 0.8], [1050, 2300, 0.8], [3350, 2300, 0.8], [1700, 350, 0.85], [2700, 350, 0.85], [1750, 2920, 0.85], [2650, 2920, 0.85]];
   bushes.forEach(function (b) { obstacles.push({ type: 'bush', x: b[0], y: b[1], r: 30 * b[2], scale: b[2] }); });
+  /* v8.4: 수련광장 중앙 가야 분수 기념비 — 광장의 심장 (기존 중앙 문양 위에 세워진다) */
+  const monument = { x: 2200, y: 1600, r: 88 };
+  obstacles.push({ type: 'monument', x: monument.x, y: monument.y, r: monument.r });
 
   const npcs = [
     { id: 'acc', kind: 'shop', x: 1120, y: 900, name: '가야 보석상', role: '악세사리 상점', roleShort: '악세사리', color: '#a96bff', stall: '#7b4bd6', robe: '#8e5cf0', hair: '#2e2450' },
@@ -1182,7 +1185,8 @@ function buildSafeZone(server) {
   /* v8.3: 수련광장 환경 소품 — 깃발 · 석등 · 안내판 · 벤치 · 나무 상자 · 울타리 */
   const decor = [];
   [[1500, 1140, '#ffcf3f', '수련'], [2900, 1140, '#ffcf3f', '광장'], [1500, 2100, '#57d06a', '용기'], [2900, 2100, '#ff8a3c', '도전']].forEach(function (b) { decor.push({ type: 'banner', x: b[0], y: b[1], color: b[2], text: b[3] }); });
-  [[2010, 470], [2390, 470], [1500, 1600], [2900, 1600], [1120, 1050], [1120, 2170], [3280, 1050], [3280, 2170], [2200, 2230], [1750, 2860], [2650, 2860]].forEach(function (p) { decor.push({ type: 'lantern', x: p[0], y: p[1] }); });
+  [[2010, 470], [2390, 470], [1500, 1600], [2900, 1600], [1120, 1050], [1120, 2170], [3280, 1050], [3280, 2170], [2200, 2230], [1750, 2860], [2650, 2860],
+   [1600, 1180], [2800, 1180], [1600, 2020], [2800, 2020], [2200, 1050], [1450, 1700], [2950, 1700]].forEach(function (p) { decor.push({ type: 'lantern', x: p[0], y: p[1] }); });
   [{ x: 2370, y: 330, text: '안개 들판', dir: 1 }, { x: 4060, y: 1640, text: '봉황 골목', dir: -1 }, { x: 340, y: 1640, text: '수로왕릉', dir: 1 }, { x: 2360, y: 2890, text: '아레나', dir: 1 }, { x: 960, y: 2840, text: '구산중', dir: -1 }].forEach(function (s) { decor.push({ type: 'sign', x: s.x, y: s.y, text: s.text, dir: s.dir }); });
   [[1440, 1320], [1440, 1900], [2960, 1320], [2960, 1900]].forEach(function (p) { decor.push({ type: 'bench', x: p[0], y: p[1] }); });
   [[1010, 1010], [3430, 1010], [1010, 2410], [3430, 2410]].forEach(function (p) { decor.push({ type: 'crate', x: p[0], y: p[1] }); });
@@ -1191,8 +1195,9 @@ function buildSafeZone(server) {
   return {
     key: 'safe', kind: 'safe', serverId: server.id, name: z.name, subtitle: z.subtitle, w: WORLD_W, h: WORLD_H, theme: z,
     obstacles: obstacles, npcs: npcs, portals: portals, dummies: dummies, flowers: flowers, tufts: tufts, decor: decor,
+    monument: monument, ambient: 'sparkle',
     ponds: [{ x: 1520, y: 2830, rx: 170, ry: 66 }, { x: 2880, y: 2830, rx: 170, ry: 66 }],
-    trainingRect: { x: 1560, y: 1120, w: 1280, h: 960 }, playerSpawn: { x: 2200, y: 1600 }, arena: ARENA,
+    trainingRect: { x: 1560, y: 1120, w: 1280, h: 960 }, playerSpawn: { x: 2200, y: 1990 }, arena: ARENA,
   };
 }
 
@@ -1253,6 +1258,19 @@ function buildHuntZone(server, kind) {
   const decor = [];
   const isEliteD = kind === 'elite';
   if (kind === 'boss') {
+    /* v8.4: 서버별 보스 제단 랜드마크 — 1서버 수로왕릉(가야 왕릉) · 2서버 안개의 제단(월문) · 3서버 대장간 제단(용광로) */
+    const bossLandmark = server.id === 1
+      ? { type: 'landmark', variant: 'tomb', x: cx, y: 740, w: 1360, title: '수로왕릉', hue: '#7df2d0' }
+      : server.id === 2
+        ? { type: 'landmark', variant: 'moonGate', x: cx, y: 740, w: 980, title: '안개의 제단', hue: '#c8b8ff' }
+        : { type: 'landmark', variant: 'forge', x: cx, y: 740, w: 1180, title: '대장간 제단', hue: '#ff9a3c' };
+    [[cx - 700, 580, 150], [cx - 360, 550, 150], [cx, 540, 160], [cx + 360, 550, 150], [cx + 700, 580, 150]].forEach(function (b) { obstacles.push({ type: 'block', x: b[0], y: b[1], r: b[2] }); });
+    [[cx - 225, 790, 1], [cx + 225, 790, -1], [cx - 640, 980, 1], [cx + 640, 980, -1]].forEach(function (g) {
+      decor.push({ type: 'guardian', x: g[0], y: g[1], flip: g[2], hue: bossLandmark.hue });
+      obstacles.push({ type: 'guardian', x: g[0], y: g[1], r: 42 });
+    });
+    decor.push(bossLandmark);
+    [[cx - 215, 570], [cx + 215, 570]].forEach(function (p) { decor.push({ type: 'brazier', x: p[0], y: p[1] }); });
     for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; decor.push({ type: 'brazier', x: cx + Math.cos(a) * 820, y: cy + Math.sin(a) * 580 }); }
     [[cx - 760, 1180, '#a35bff', '수로'], [cx + 760, 1180, '#a35bff', '왕릉'], [cx - 560, WORLD_H - 560, '#ffcf3f', '제단'], [cx + 560, WORLD_H - 560, '#ffcf3f', '입구']].forEach(function (b) { decor.push({ type: 'banner', x: b[0], y: b[1], color: b[2], text: b[3] }); });
     [[cx - 170, 1400], [cx + 170, 1400], [cx - 170, 2240], [cx + 170, 2240]].forEach(function (p) { decor.push({ type: 'lantern', x: p[0], y: p[1] }); });
@@ -1277,12 +1295,53 @@ function buildHuntZone(server, kind) {
       placedD++;
     }
   }
+  /* v8.4: 들판·골짜기 사냥터 — 숲 속 공터(클리어링)와 무너진 가야 석주 유적 */
+  const clearings = [];
+  if (kind !== 'boss') {
+    let triesC = 0;
+    while (clearings.length < 5 && triesC < 320) {
+      triesC++;
+      const cxp = 320 + rnd() * (WORLD_W - 640), cyp = 400 + rnd() * (WORLD_H - 900);
+      if (Math.hypot(cxp - cx, cyp - cy) < 560) continue;
+      if (Math.abs(cxp - cx) < 320 && cyp > WORLD_H - 820) continue;
+      if (clearings.some(function (c) { return Math.hypot(c.x - cxp, c.y - cyp) < 640; })) continue;
+      clearings.push({ x: Math.round(cxp), y: Math.round(cyp), r: 205 + Math.round(rnd() * 75), tone: kind === 'elite' ? 1 : 0 });
+    }
+    clearings.forEach(function (c, ci) {
+      const ang = rnd() * Math.PI * 2;
+      const rx0 = Math.round(c.x + Math.cos(ang) * (c.r * 0.34)), ry0 = Math.round(c.y + Math.sin(ang) * (c.r * 0.26));
+      decor.push({ type: 'ruin', variant: ci % 3, x: rx0, y: ry0, s: 1.0 + rnd() * 0.25, hue: kind === 'elite' ? '#ffb347' : '#8fe0c8' });
+      obstacles.push({ type: 'ruin', x: rx0, y: ry0, r: 30 });
+      for (let k = 0; k < 26; k++) {
+        const a = (k / 26) * Math.PI * 2 + rnd() * 0.2, rr0 = c.r * (0.76 + rnd() * 0.2);
+        props.push({ type: 'flower', x: c.x + Math.cos(a) * rr0, y: c.y + Math.sin(a) * rr0 * 0.86, c: ['#ffd0e0', '#fff5a0', '#ffffff', '#c9b8ff', '#ffb347'][k % 5], s: 0.85 + rnd() * 0.55 });
+      }
+    });
+    let placedR = 0, triesR = 0;
+    while (placedR < 6 && triesR < 240) {
+      triesR++;
+      const rx1 = 220 + rnd() * (WORLD_W - 440), ry1 = 280 + rnd() * (WORLD_H - 820);
+      if (Math.hypot(rx1 - cx, ry1 - cy) < 440) continue;
+      if (Math.abs(rx1 - cx) < 280 && ry1 > WORLD_H - 780) continue;
+      if (obstacles.some(function (o) { return Math.hypot(o.x - rx1, o.y - ry1) < 150; })) continue;
+      if (decor.some(function (o) { return Math.hypot(o.x - rx1, o.y - ry1) < 140; })) continue;
+      decor.push({ type: 'ruin', variant: placedR % 3, x: Math.round(rx1), y: Math.round(ry1), s: 0.82 + rnd() * 0.35, hue: kind === 'elite' ? '#ffb347' : '#8fe0c8' });
+      obstacles.push({ type: 'ruin', x: rx1, y: ry1, r: 26 });
+      placedR++;
+    }
+    for (let i = spawns.length - 1; i >= 0; i--) {
+      const sp = spawns[i];
+      if (obstacles.some(function (o) { return o.type === 'ruin' && Math.hypot(o.x - sp.x, o.y - sp.y) < 100; })) spawns.splice(i, 1);
+    }
+  }
   const tufts = [];
   for (let i = 0; i < 780; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
+  const ambient = kind === 'boss' ? 'soul' : kind === 'elite' ? (server.id === 3 ? 'embers' : 'petals') : (server.id === 2 ? 'petals' : server.id === 3 ? 'mist' : 'fireflies');
   return {
     key: kind, kind: kind, serverId: server.id, name: th.name,
     subtitle: kind === 'normal' ? '일반 사냥터' : kind === 'elite' ? '엘리트 사냥터' : '보스 사냥터',
     w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts, decor: decor,
+    clearings: clearings, ambient: ambient,
     portals: portals, playerSpawn: playerSpawn, bossSpawn: bossSpawn, spawns: spawns,
     arena: { x: cx, y: cy, rx: 900, ry: 640 },
   };
@@ -1293,9 +1352,9 @@ function buildFinalZone(server) {
   const rnd = seededRand(900 + server.id);
   const obstacles = [], props = [], tufts = [];
   const cx = ARENA.x, cy = ARENA.y;
-  // school building (decor prop at top, collision approximated by row of pillars)
-  props.push({ type: 'school', x: cx, y: 560, w: 2000, h: 540 });
-  obstacles.push({ type: 'pillar', x: cx - 700, y: 740, r: 46 }, { type: 'pillar', x: cx + 700, y: 740, r: 46 });
+  // school building (decor prop at top, collision approximated by pillars) — v8.4: 교문·시계탑·운동장 트랙·축구 골대 추가
+  props.push({ type: 'school', x: cx, y: 1100, w: 1700, h: 240 });
+  obstacles.push({ type: 'pillar', x: cx - 740, y: 1130, r: 44 }, { type: 'pillar', x: cx + 740, y: 1130, r: 44 });
   // desks / benches around arena
   [[1180, 1080], [3220, 1080], [1180, 2180], [3220, 2180]].forEach(function (d, i) { props.push({ type: 'desk', x: d[0], y: d[1], i: i }); });
   // fence posts & trees along edge
@@ -1312,12 +1371,20 @@ function buildFinalZone(server) {
   [[cx - 430, 1220], [cx + 430, 1220], [cx - 430, 2360], [cx + 430, 2360]].forEach(function (p) { decor.push({ type: 'lantern', x: p[0], y: p[1] }); });
   decor.push({ type: 'sign', x: cx + 140, y: WORLD_H - 250, text: '김해구산중학교', dir: 1 });
   for (let i = 0; i < 520; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.6 + rnd() * 0.7, seed: rnd() });
+  /* v8.4: 김해구산중학교 교문 · 운동장 트랙 · 축구 골대 · 교문 앞 담장 */
+  [[cx - 400, 3080], [cx + 400, 3080]].forEach(function (p) { obstacles.push({ type: 'gate', x: p[0], y: p[1], r: 34 }); });
+  decor.push({ type: 'gate', x: cx, y: 3080, w: 860, title: '김해구산중학교' });
+  [[cx - 700, 3080], [cx + 700, 3080], [cx - 1010, 3080], [cx + 1010, 3080]].forEach(function (p) { decor.push({ type: 'fence', x: p[0], y: p[1], w: 250, rot: 0 }); });
+  decor.push({ type: 'goal', x: cx - 1010, y: 1600, flip: 1 }, { type: 'goal', x: cx + 1010, y: 1600, flip: -1 });
+  [[cx - 1240, 1040], [cx + 1240, 1040], [cx - 1240, 2160], [cx + 1240, 2160]].forEach(function (p, i) { decor.push({ type: 'bench', x: p[0], y: p[1], rot: 0 }); });
+  [[cx - 1300, 1600], [cx + 1300, 1600]].forEach(function (p) { decor.push({ type: 'flag', x: p[0], y: p[1], color: '#ff3b3b' }); });
   return {
     key: 'final', kind: 'final', serverId: server.id, name: '김해구산중학교', subtitle: '최종 결전지 · 극악 (Lv.80+)',
     w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts, decor: decor,
+    ambient: 'shadow', gate: { x: cx, y: 3080, w: 860 },
     portals: [{ id: 'back', x: cx, y: WORLD_H - 140, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
-    playerSpawn: { x: cx, y: WORLD_H - 320 }, bossSpawn: { x: cx, y: 1000 }, spawns: [], arena: { x: cx, y: cy, rx: 1100, ry: 800 },
-    school: { x: cx, y: 560, w: 2000, h: 540 }, final: true,
+    playerSpawn: { x: cx, y: WORLD_H - 320 }, bossSpawn: { x: cx, y: 1150 }, spawns: [], arena: { x: cx, y: cy, rx: 1100, ry: 800 },
+    school: { x: cx, y: 1100, w: 1700, h: 240 }, final: true,
   };
 }
 
@@ -1329,13 +1396,20 @@ function buildPvpZone(server) {
   [[1400, 980], [3000, 980], [1400, 2220], [3000, 2220]].forEach(function (p) { obstacles.push({ type: 'pillar', x: p[0], y: p[1], r: 38 }); });
   const decor = [];
   [[cx - 760, cy - 420], [cx + 760, cy - 420], [cx - 760, cy + 420], [cx + 760, cy + 420]].forEach(function (p) { decor.push({ type: 'brazier', x: p[0], y: p[1] }); });
-  [[cx - 400, cy - 560, '#ff4f8a', '승리'], [cx + 400, cy - 560, '#ff4f8a', '명예'], [cx - 400, cy + 560, '#ffd24a', '아레나'], [cx + 400, cy + 560, '#ffd24a', '1v1']].forEach(function (b) { decor.push({ type: 'banner', x: b[0], y: b[1], color: b[2], text: b[3] }); });
+  /* v8.4: PVP 아레나 — 토너먼트 링 위 깃발·코너 대형 기수 깃발·링 포스트 */
+  [[cx - 880, cy - 580, '#ff4f8a', '승리'], [cx + 880, cy - 580, '#ff4f8a', '명예'], [cx - 880, cy + 580, '#ffd24a', '아레나'], [cx + 880, cy + 580, '#ffd24a', '1v1']].forEach(function (b) { decor.push({ type: 'banner', x: b[0], y: b[1], color: b[2], text: b[3] }); });
+  [[cx - 1040, cy - 620, '#ff4f8a'], [cx + 1040, cy - 620, '#ffd24a'], [cx - 1040, cy + 620, '#ffd24a'], [cx + 1040, cy + 620, '#ff4f8a']].forEach(function (f) { decor.push({ type: 'flag', x: f[0], y: f[1], color: f[2] }); });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    decor.push({ type: 'ringpost', x: cx + Math.cos(a) * 1010, y: cy + Math.sin(a) * 710, color: i % 2 ? '#ff4f8a' : '#ffd24a' });
+  }
+  [[cx - 960, cy], [cx + 960, cy]].forEach(function (p) { decor.push({ type: 'lantern', x: p[0], y: p[1] }); });
   for (let i = 0; i < 320; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.6 + rnd() * 0.7, seed: rnd() });
   return {
     key: 'pvp', kind: 'pvp', serverId: server.id, name: '온라인 아레나', subtitle: '실시간 1v1 PVP · ' + server.title + ' ' + server.name,
-    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: [], flowers: [], tufts: tufts, decor: decor,
+    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: [], flowers: [], tufts: tufts, decor: decor, ambient: 'spotlight',
     portals: [{ id: 'back', x: cx, y: WORLD_H - 140, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
-    playerSpawn: { x: cx - 360, y: cy + 40 }, bossSpawn: { x: cx + 360, y: cy + 40 }, spawns: [], arena: { x: cx, y: cy, rx: 1100, ry: 800 }, pvp: true,
+    playerSpawn: { x: cx - 140, y: cy + 40 }, bossSpawn: { x: cx + 140, y: cy + 40 }, spawns: [], arena: { x: cx, y: cy, rx: 1100, ry: 800 }, pvp: true,
   };
 }
 

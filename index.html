@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141226">
-  <meta name="description" content="리부트 김해: 각성 v8.1 — 초고퀄 비주얼 & 실시간 온라인 1v1 PVP 액션 RPG. 12개 직업, 지오메트릭스 대기 미니게임, 더 넓아진 김해 월드, 텔레포트, 퀘스트 다시받기, 포탈 입장하기, 60fps 최적화, 김수로왕·김해구산중학교 최종 보스!">
-  <title>리부트 김해: 각성 v8.1 — 실시간 1v1 PVP 온라인 액션 RPG</title>
-  <link rel="stylesheet" href="style.css?v=10">
+  <meta name="description" content="리부트 김해: 각성 v8.2 — 구역별 랜드마크·가야 금란 분수·수로왕릉·구산중 운동장·토너먼트 아레나와 모바일 모달 폴리시까지 담은 실시간 온라인 1v1 PVP 액션 RPG.">
+  <title>리부트 김해: 각성 v8.2 — 구역별 랜드마크 · 모바일 UX 대개편 · 실시간 1v1 PVP 액션 RPG</title>
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body data-screen="title" data-orient="portrait">
   <canvas id="game" aria-label="리부트 김해: 각성 게임 화면"></canvas>
@@ -71,6 +71,8 @@
     <button type="button" id="portalPrompt" class="portal-prompt hidden"><span class="pp-ico">🌀</span><span class="pp-txt"><b id="ppLabel">입장하기</b><small id="ppSub"></small></span></button>
 
     <div id="toastWrap"></div>
+    <!-- v8.4: 보스 등장 연출 배너 -->
+    <div id="bossIntro" class="boss-intro" aria-hidden="true"><div id="biSub" class="bi-sub">수로왕릉의 주인</div><div id="biName" class="bi-name">김수로왕</div><div class="bi-line"></div></div>
     <div id="giftBanner" class="gift-banner hidden" role="status" aria-live="polite">
       <div class="gb-inner"><div class="gb-title">🎁 관리자 지원 도착!</div><div id="giftBannerText" class="gb-text"></div></div>
     </div>
@@ -130,7 +132,7 @@
   </div>
 
   <div id="cutin" class="hidden"><div class="cutin-band"><div id="cutinSmall">전직</div><div id="cutinBig">마검사</div></div></div>
-  <div id="levelupFx" class="hidden"><div class="lv-burst">LEVEL UP!</div><div id="lvText">Lv.2</div></div>
+  <div id="levelupFx" class="hidden"><div class="lv-rays"></div><div class="lv-burst">LEVEL UP!</div><div id="lvText">Lv.2</div><div id="lvSub" class="lv-sub">SP +3 · HP/MP 완전 회복!</div></div>
   <div id="deathFx" class="hidden"><div class="death-txt">쓰러졌다…</div><div class="death-sub">김해 수련광장에서 다시 일어난다</div></div>
 
   <!-- ============================== 타이틀 ============================== -->
@@ -138,7 +140,7 @@
     <div class="title-rays" aria-hidden="true"></div>
     <div class="title-inner">
       <div class="title-crown" aria-hidden="true">✦ ⚜ ✦</div>
-      <div class="title-badge">👑 초고퀄 액션 RPG · v8.1 모바일·환경 대개편</div>
+      <div class="title-badge">👑 초고퀄 액션 RPG · v8.2 구역별 랜드마크·모바일 UX 개편</div>
       <h1 class="logo"><span class="l1">리부트</span> <span class="l2">김해</span><em class="l3">각성</em></h1>
       <div class="title-rule" aria-hidden="true"><i></i>✦<i></i></div>
       <p class="title-sub">학번 계정으로 어느 기기에서든 이어서 플레이! 같은 서버의 실제 플레이어와 함께 즐기는 실시간 액션 RPG!</p>
@@ -406,7 +408,7 @@
   <!-- ============================== 관리자 패널 (v7 · 특별 계정 전용) ============================== -->
   <div id="modalAdmin" class="modal hidden">
     <div class="panel wide admin-panel">
-      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8.1</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
+      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8.2</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
       <div class="admin-body modal-scroll">
         <div class="admin-grid">
           <section class="admin-sec self-sec">
@@ -494,6 +496,7 @@
         </section>
         <div id="adminStatus" class="admin-status"></div>
       </div>
+      <div id="adminRail" class="admin-rail" aria-hidden="true"><div class="admin-rail-grip">↕</div><div id="adminRailThumb" class="admin-rail-thumb"></div></div>
     </div>
   </div>
 
@@ -553,14 +556,14 @@
     <div class="splash-ring r3"></div>
     <div id="splashParticles" class="splash-particles"></div>
     <div class="splash-logo"><span class="sl1">리부트</span> <span class="sl2">김해</span><em>각성</em></div>
-    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8.1 ✦</div>
+    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8.2 ✦</div>
     <div class="splash-skip">화면을 탭하면 건너뛰기</div>
   </div>
 
-  <script src="js/data.js?v=10"></script>
-  <script src="js/accounts.js?v=10"></script>
-  <script src="js/audio.js?v=10"></script>
-  <script src="js/render.js?v=10"></script>
-  <script src="js/game.js?v=10"></script>
+  <script src="js/data.js?v=11"></script>
+  <script src="js/accounts.js?v=11"></script>
+  <script src="js/audio.js?v=11"></script>
+  <script src="js/render.js?v=11"></script>
+  <script src="js/game.js?v=11"></script>
 </body>
 </html>

@@ -977,7 +977,7 @@
     if (fromKind === 'boss') return { x: 260, y: 1600 };
     if (fromKind === 'pvp') return { x: 2200, y: 2930 };
     if (fromKind === 'final') return { x: 830, y: 2870 };
-    return { x: 2200, y: 1600 };
+    return { x: 2200, y: 1990 };
   }
   function loadZone(kind, fromKind) {
     const acc = G.acc;
@@ -1008,6 +1008,18 @@
     /* v5: 맵별 BGM — 안전지대 · 일반 · 엘리트 · 수로왕릉 · 구산중 · PVP 6종 자동 전환 */
     SFX.setBgmTrack(kind);
     updateZoneLabels();
+    if (kind === 'boss' || kind === 'final') showBossIntro(kind);
+  }
+  /* v8.4: 보스 등장 연출 배너 */
+  function showBossIntro(kind) {
+    const el = $('bossIntro'); if (!el) return;
+    let sub = '', name = '';
+    if (kind === 'final') { sub = '최종 결전지 · 김해구산중학교'; name = '구산중 원혼왕'; }
+    else if (kind === 'boss') { const sv = SERVER_BY_ID[G.serverId]; const def = MONSTERS[sv.boss]; sub = sv.zones.boss.name + ' · 최종 보스'; name = def ? def.name : '보스'; }
+    if (!name) return;
+    $('biSub').textContent = sub; $('biName').textContent = name;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(el.__tm); el.__tm = setTimeout(function () { el.classList.remove('show'); }, 2500);
   }
   function updateZoneLabels() {
     const sv = SERVER_BY_ID[G.serverId];
@@ -1224,7 +1236,8 @@
   function showLevelUpFx(lv) {
     const el = $('levelupFx'); el.classList.add('hidden'); void el.offsetWidth; el.classList.remove('hidden');
     $('lvText').textContent = 'Lv.' + lv + (lv === CFG.MAX_LEVEL ? ' · Lv.300 만렙 달성!' : '');
-    clearTimeout(el.__tm); el.__tm = setTimeout(function () { el.classList.add('hidden'); }, 1800);
+    const sub = $('lvSub'); if (sub) sub.textContent = 'SP +' + CFG.SP_PER_LEVEL + ' · HP/MP 완전 회복!';
+    clearTimeout(el.__tm); el.__tm = setTimeout(function () { el.classList.add('hidden'); }, 2000);
   }
   function killEnemy(e) {
     const acc = G.acc; const def = e.def; const tier = def.tier;
@@ -1237,7 +1250,7 @@
     popup(e.x + rand(-16, 16), e.y - 40, '+' + fmtNum(gold) + ' G', '#ffd24a', 24, false, null, { rise: 56, dur: 1.0 });
     addExp(exp);
     if (tier !== 'normal') popup(e.x, e.y - 100, 'EXP +' + fmtNum(exp), '#8fe0ff', 22, false, null, { rise: 60, dur: 1.05 });
-    if (Math.random() < 0.15) { acc.inv.potions.hp1 = (acc.inv.potions.hp1 || 0) + 1; popup(e.x, e.y - 130, '💊 초롱 HP 물약 +1', '#9fffb0', 20, false, null, { rise: 70, dur: 1.1 }); }
+    if (Math.random() < 0.15) { acc.inv.potions.hp1 = (acc.inv.potions.hp1 || 0) + 1; popup(e.x, e.y - 126, '초롱 HP 물약 +1', '#9fffb0', 19, false, null, { rise: 84, dur: 1.4, item: true }); }
     acc.stats.kills++; if (tier === 'elite') acc.stats.elite++; if (tier === 'boss') acc.stats.boss++;
     questAdd(tier === 'normal' ? 'killNormal' : tier === 'elite' ? 'killElite' : 'killBoss', 1);
     if (def.finalBoss) questAdd('killFinalBoss', 1);
@@ -2740,7 +2753,12 @@
     let focusY = p.y;
     if (G.zoneKind === 'boss' || G.zoneKind === 'final' || G.zoneKind === 'pvp') {
       const b = G.enemies[0];
-      if (b && b.hp > 0) focusY = p.y * 0.1 + b.y * 0.9;
+      if (b && b.hp > 0) {
+        /* v8.4: 멀리서는 플레이어를 따라가고(스폰 직후 내 캐릭터가 보이도록), 가까워지면 보스·배경을 프레이밍 */
+        const dist = Math.hypot(b.x - p.x, b.y - p.y);
+        const w = clamp(1 - (dist - 360) / 820, 0, 0.9);
+        if (w > 0) focusY = (p.y * (1 - w) + b.y * w) - (G.zoneKind === 'final' ? 170 * w : G.zoneKind === 'boss' ? 140 * w : 0);
+      }
     }
     const ringFx = G.rings.map(function (r) { const pr = clamp((r.r - 24) / Math.max(1, r.maxR - 24), 0, 1); return { kind: 'ringShock', x: r.x, y: r.y, r: r.r, maxR: r.maxR, color: r.color, width: r.width, t: pr, dur: 1 }; });
     const view = {
@@ -2798,7 +2816,11 @@
         el.style.background = 'conic-gradient(rgba(6,4,18,0.8) 0% ' + pct + '%, rgba(255,255,255,0.07) ' + pct + '% 100%)';
         el.dataset.sec = secTxt; btn.classList.add('cool');
       }
-    } else if (el.__cd !== 0) { el.__cd = 0; el.__sec = ''; el.style.background = 'none'; el.removeAttribute('data-sec'); btn.classList.remove('cool'); }
+    } else if (el.__cd !== 0) {
+      const wasCool = !!el.__cd; el.__cd = 0; el.__sec = ''; el.style.background = 'none'; el.removeAttribute('data-sec'); btn.classList.remove('cool');
+      /* v8.4: 쿨다운 종료 순간 버튼이 팝 bounce — 스킬 준비 완료 피드백 */
+      if (wasCool) { btn.classList.remove('cdready'); void btn.offsetWidth; btn.classList.add('cdready'); clearTimeout(el.__rdT); el.__rdT = setTimeout(function () { btn.classList.remove('cdready'); }, 480); }
+    }
   }
   function syncHud() {
     const acc = G.acc; if (!acc) return;
@@ -3339,7 +3361,7 @@
       const id = acc.equipped[slot]; const a = id ? ACC_BY_ID[id] : null;
       if (!a) return '<div class="eq-slot empty"><span class="es-kind">' + slotNames[slot] + '</span><div class="es-ring" style="border-color:#ddd6e6"></div><span class="es-name" style="color:#a99cba">비어 있음</span></div>';
       const ring = a.img ? '<div class="es-ring caracal-ring"><img src="' + a.img + '?v=6" alt=""></div>' : '<div class="es-ring" style="border-color:' + a.color + '"></div>';
-      return '<button type="button" class="eq-slot on" data-unequip="' + slot + '" title="눌러서 해제"><span class="es-kind">' + slotNames[slot] + '</span>' + ring + '<span class="es-name">' + a.name + '</span><span class="es-name" style="color:#c2246c">해제</span></button>';
+      return '<button type="button" class="eq-slot on" data-unequip="' + slot + '" title="눌러서 해제"><span class="es-kind">' + slotNames[slot] + '</span>' + ring + '<span class="es-name">' + a.name + '</span><span class="es-unequip">해제</span></button>';
     }).join('');
     Array.prototype.forEach.call($('equipSlots').querySelectorAll('[data-unequip]'), function (b) { b.addEventListener('click', function () { unequipSlot(b.dataset.unequip); }); });
     if (!acc.inv.accessories.length) {
@@ -4196,6 +4218,53 @@
     setTimeout(function () { sp.classList.add('hidden'); }, skipped ? 200 : 420);
   }
 
+  /* v8.4: 관리자 패널 오른쪽 스크롤 레일 — 입력칸 위가 아닌 레일/여백을 드래그해 어디서든 부드럽게 스크롤 */
+  function initAdminScrollRail() {
+    const rail = $('adminRail'); const body = document.querySelector('#modalAdmin .admin-body');
+    if (!rail || !body) return;
+    const thumb = $('adminRailThumb');
+    const sync = function () {
+      const sh = body.scrollHeight, ch = body.clientHeight, max = sh - ch;
+      rail.classList.toggle('idle', max <= 2);
+      if (max <= 0) return;
+      const rh = Math.max(40, ch - 26);
+      const th = Math.max(44, rh * (ch / sh));
+      const frac = body.scrollTop / max;
+      thumb.style.height = th.toFixed(1) + 'px';
+      thumb.style.transform = 'translateY(' + (frac * (rh - th)).toFixed(1) + 'px)';
+    };
+    body.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync);
+    try { new MutationObserver(sync).observe($('modalAdmin'), { attributes: true, attributeFilter: ['class'] }); } catch (e) { }
+    let drag = null; rail.__movedAt = 0;
+    rail.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      const max = body.scrollHeight - body.clientHeight; if (max <= 0) return;
+      drag = { id: e.pointerId, y: e.clientY, top: body.scrollTop, moved: false };
+      try { rail.setPointerCapture(e.pointerId); } catch (err) { }
+      rail.classList.add('drag');
+    });
+    rail.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      e.preventDefault();
+      const max = body.scrollHeight - body.clientHeight; const sh = body.scrollHeight, ch = body.clientHeight;
+      const rh = Math.max(40, ch - 26); const th = Math.max(44, rh * (ch / sh));
+      const k = max / Math.max(1, rh - th);
+      const dy = e.clientY - drag.y; if (Math.abs(dy) > 4) drag.moved = true;
+      body.scrollTop = clamp(drag.top + dy * k, 0, max);
+    });
+    const end = function (e) { if (!drag || (e && e.pointerId !== drag.id)) return; if (drag.moved) rail.__movedAt = Date.now(); drag = null; rail.classList.remove('drag'); };
+    rail.addEventListener('pointerup', end); rail.addEventListener('pointercancel', end);
+    rail.addEventListener('click', function (e) {
+      if (Date.now() - rail.__movedAt < 400) return;
+      e.stopPropagation();
+      const r = rail.getBoundingClientRect(); const y = e.clientY - r.top;
+      const dir = y < r.height * 0.42 ? -1 : 1;
+      body.scrollBy({ top: dir * body.clientHeight * 0.82, behavior: 'smooth' });
+    });
+    sync();
+  }
+
   /* ============================================================ BOOT */
   function boot() {
     loadSettings();
@@ -4213,6 +4282,7 @@
     }
     applyOrientation();
     applyControlLayout();
+    initAdminScrollRail();
     initSplash();
     R.setup($('game'));
     applyAudioSettings();
@@ -4229,6 +4299,7 @@
         accountId: G.accountId, acc: G.acc, hero: G.H ? { atk: G.H.atk, hpMax: G.H.hpMax, mpMax: G.H.mpMax, crit: G.H.crit, def: G.H.def, spd: G.H.spd, critDmg: G.H.critDmg, caracal: G.H.caracal, doge: G.H.doge, nodeName: G.H.node.name, jechon: G.H.node.jechon, okhwang: G.H.node.okhwang, special: G.H.node.special || null, specialStage: specialStage(G.H.node), skills: G.H.node.skills.map(function (s) { return s.name; }) } : null,
         enemies: G.enemies.length, dummies: G.dummies.length,
         player: G.player ? { x: Math.round(G.player.x), y: Math.round(G.player.y), hp: G.acc ? Math.round(G.acc.hp) : 0, mp: G.acc ? Math.round(G.acc.mp) : 0 } : null,
+        cam: G.cam ? { x: Math.round(G.cam.x), y: Math.round(G.cam.y) } : null, bossSpawn: G.zone && G.zone.bossSpawn ? { x: G.zone.bossSpawn.x, y: G.zone.bossSpawn.y } : null,
         nearNpc: G.nearNpc ? G.nearNpc.id : null, dialogue: !!G.dialogue,
         dummy: { total: G.dummyTotal, dps: Math.round(currentDps()), best: Math.round(G.dummyBest) },
         fx: G.effects.length, popups: G.popups.length, dead: G.dead,
@@ -4240,7 +4311,7 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '8.1.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '8.2.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
         nearPortal: G.nearPortal ? { id: G.nearPortal.id, to: G.nearPortal.to, label: G.nearPortal.label, lock: zoneLockReason(G.nearPortal.to) } : null,
         portalPrompt: (function () { const el = document.getElementById('portalPrompt'); return el && !el.classList.contains('hidden') ? { hidden: false, label: document.getElementById('ppLabel').textContent, sub: document.getElementById('ppSub').textContent, left: el.style.left, top: el.style.top } : null; })(),
         questAvailable: (G.acc ? questAvailable().map(function (q) { return q.id; }) : []),
@@ -4278,7 +4349,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '8.1.0',
+    version: '8.2.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
