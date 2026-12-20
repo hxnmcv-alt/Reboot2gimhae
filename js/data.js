@@ -1121,6 +1121,53 @@ const QUEST_BY_ID = {};
 QUESTS.forEach(function (q) { QUEST_BY_ID[q.id] = q; });
 const QUEST_ORDER = ['q1', 'q2', 'q3', 'q4', 'q5', 'qr1', 'qr2'];
 
+/* ======================================================================== v8.5
+   업적 & 몬스터 도감 데이터
+   · 도감: CODEX_ORDER의 모든 몬스터/보스를 처치하면 발견 · 처치 수 누적
+   · 업적: 조건 달성 시 업적·도감 창에서 골드/SP 보상 수령 (계정 save.ach.claimed)
+   ======================================================================== */
+const CODEX_SECTIONS = [
+  { tier: 'normal', title: '일반 몬스터', icon: '🌱', ids: ['mole', 'boar', 'toad', 'cat'] },
+  { tier: 'elite', title: '엘리트 몬스터', icon: '💥', ids: ['statue', 'reed', 'bull'] },
+  { tier: 'boss', title: '보스', icon: '👑', ids: ['suroKing', 'fogLord', 'smithGhost', 'gosanLord'] },
+];
+const CODEX_ORDER = CODEX_SECTIONS.reduce(function (out, sec) { return out.concat(sec.ids); }, []);
+const CODEX_INFO = {
+  mole: { name: '안개 두더지', icon: '⛏️', desc: '안개 낀 들판을 파헤치는 광부 두더지. 헬멧 램프가 반짝인다.' },
+  boar: { name: '들풀 멧돼지', icon: '🐗', desc: '등털 갈기를 세우고 콧김을 내뿜는 들판의 불도저.' },
+  toad: { name: '논두렁 두꺼비', icon: '🐸', desc: '연잎 위에 앉아 논두렁을 지키는 묵직한 두꺼비.' },
+  cat: { name: '길고양이 도둑', icon: '🐱', desc: '목에 방울을 달고 골드를 노리는 날랜 도둑고양이.' },
+  statue: { name: '봉황 수호 석상', icon: '🗿', desc: '봉황대의 기운으로 움직이는 돌 수호자.' },
+  reed: { name: '갈대 괴물', icon: '🌾', desc: '갈대밭의 원한이 뒤엉켜 태어난 원거리 괴물.' },
+  bull: { name: '황소귀신', icon: '🐂', desc: '붉은 뿔을 번쩍이며 돌진하는 골짜기의 주인.' },
+  suroKing: { name: '김수로왕', icon: '🏆', desc: '수로왕릉 제단을 지키는 가야의 해골 영혼 군주.' },
+  fogLord: { name: '안개의 군주', icon: '🌫️', desc: '삼계동 공원 안개의 제단을 다스리는 망령.' },
+  smithGhost: { name: '대장장이 망령', icon: '🔨', desc: '내외동 대장간의 불꽃을 품은 채 떠도는 망령.' },
+  gosanLord: { name: '구산중 원혼왕', icon: '🏫', desc: '김해구산중학교 최종 결전지의 극악 보스. 교정을 붉은 안개로 덮는다.' },
+};
+/* metric: kills · elites · level · pets · accessories · pvpWins · discovered · suroKing · gosanLord */
+const ACHIEVEMENTS = [
+  { id: 'firstHunt', icon: '🗡️', name: '첫 사냥', desc: '몬스터를 1마리 처치하라', metric: 'kills', goal: 1, reward: { gold: 5000, sp: 1 } },
+  { id: 'hunter50', icon: '🏹', name: '들판의 사냥꾼', desc: '몬스터를 50마리 처치하라', metric: 'kills', goal: 50, reward: { gold: 20000, sp: 2 } },
+  { id: 'hunter300', icon: '🛡️', name: '김해의 수호자', desc: '몬스터를 300마리 처치하라', metric: 'kills', goal: 300, reward: { gold: 100000, sp: 5 } },
+  { id: 'lv10', icon: '⭐', name: 'Lv.10 달성', desc: 'Lv.10에 도달하라', metric: 'level', goal: 10, reward: { gold: 10000, sp: 1 } },
+  { id: 'lv30', icon: '🔥', name: 'Lv.30 달성', desc: 'Lv.30에 도달하라', metric: 'level', goal: 30, reward: { gold: 30000, sp: 2 } },
+  { id: 'lv80', icon: '👑', name: 'Lv.80 달성', desc: 'Lv.80에 도달하라', metric: 'level', goal: 80, reward: { gold: 100000, sp: 4 } },
+  { id: 'lv300', icon: '🌟', name: 'Lv.300 만렙', desc: '최고 레벨 Lv.300을 달성하라', metric: 'level', goal: 300, reward: { gold: 500000, sp: 10 } },
+  { id: 'elite3', icon: '💥', name: '엘리트 토벌대', desc: '엘리트 몬스터를 3마리 처치하라', metric: 'elites', goal: 3, reward: { gold: 25000, sp: 2 } },
+  { id: 'suroKing', icon: '🏆', name: '김수로왕 격파', desc: '수로왕릉 제단의 김수로왕을 격파하라', metric: 'suroKing', goal: 1, reward: { gold: 80000, sp: 3 } },
+  { id: 'gosanLord', icon: '🏫', name: '구산중 원혼왕 격파', desc: '김해구산중학교의 최종 보스 원혼왕을 격파하라', metric: 'gosanLord', goal: 1, reward: { gold: 300000, sp: 8 } },
+  { id: 'firstPet', icon: '🐾', name: '첫 펫 인연', desc: '펫을 1종 보유하라 (첫 부화)', metric: 'pets', goal: 1, reward: { gold: 10000, sp: 1 } },
+  { id: 'pet4', icon: '✨', name: '펫 컬렉터', desc: '서로 다른 펫을 4종 보유하라', metric: 'pets', goal: 4, reward: { gold: 60000, sp: 3 } },
+  { id: 'acc3', icon: '💍', name: '악세사리 수집가', desc: '악세사리를 3종 보유하라', metric: 'accessories', goal: 3, reward: { gold: 40000, sp: 2 } },
+  { id: 'pvp1', icon: '⚔️', name: '첫 PVP 승리', desc: 'PVP 아레나에서 1승을 거두라', metric: 'pvpWins', goal: 1, reward: { gold: 30000, sp: 2 } },
+  { id: 'pvp5', icon: '🏅', name: '아레나의 강자', desc: 'PVP 아레나에서 5승을 거두라', metric: 'pvpWins', goal: 5, reward: { gold: 120000, sp: 5 } },
+  { id: 'codex10', icon: '📖', name: '도감 달인', desc: '몬스터 도감을 10종 발견하라', metric: 'discovered', goal: 10, reward: { gold: 150000, sp: 5 } },
+  { id: 'codexAll', icon: '👑', name: '김해 도감 완성', desc: '몬스터 도감 11종을 모두 발견하라', metric: 'discovered', goal: 11, reward: { gold: 400000, sp: 10 } },
+];
+const ACH_BY_ID = {};
+ACHIEVEMENTS.forEach(function (a) { ACH_BY_ID[a.id] = a; });
+
 /* ----------------------------------------------------------------- zones */
 const WORLD_W = CFG.WORLD_W, WORLD_H = CFG.WORLD_H;
 const ARENA = { x: WORLD_W / 2, y: WORLD_H / 2 };

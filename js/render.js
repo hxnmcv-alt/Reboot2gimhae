@@ -36,11 +36,11 @@ const R = (function () {
     try {
       caracalImg = new Image();
       caracalImg.onload = function () { caracalReady = true; };
-      caracalImg.src = 'assets/caracal-acc.png?v=13';
+      caracalImg.src = 'assets/caracal-acc.png?v=14';
       dogeImg = new Image();
       dogeImg.onload = function () { dogeReady = true; };
-      dogeImg.src = 'assets/doge-acc.png?v=13';
-      [['suroKing', 'assets/boss-suroking.png?v=13'], ['gosanLord', 'assets/boss-gosan.png?v=13']].forEach(function (bp) {
+      dogeImg.src = 'assets/doge-acc.png?v=14';
+      [['suroKing', 'assets/boss-suroking.png?v=14'], ['gosanLord', 'assets/boss-gosan.png?v=14']].forEach(function (bp) {
         const im = new Image();
         im.onload = function () { bossReady[bp[0]] = true; };
         im.src = bp[1]; bossImg[bp[0]] = im;
@@ -364,6 +364,28 @@ const R = (function () {
     const s = Math.min(w / 150, h / 132);
     c.scale(s, s);
     drawPet(petDef, 0, 0, t || 0, 1);
+    c.restore();
+    ctx = oldCtx; canvas = oldCanvas;
+  }
+
+  /* v8.5: 업적 & 도감 — 몬스터/보스 도감 카드용 미니 프리뷰 */
+  function previewMonster(cv, def, t) {
+    if (!cv || !cv.getContext || !def) return;
+    const c = cv.getContext('2d');
+    const oldCtx = ctx, oldCanvas = canvas;
+    const w = cv.width, h = cv.height;
+    ctx = c; canvas = cv;
+    c.clearRect(0, 0, w, h);
+    const tier = def.tier || 'normal';
+    const glow = tier === 'boss' ? 'rgba(255,70,100,0.42)' : tier === 'elite' ? 'rgba(255,180,50,0.38)' : 'rgba(120,205,115,0.32)';
+    const g = c.createRadialGradient(w / 2, h * 0.58, 4, w / 2, h * 0.58, Math.min(w, h) * 0.62);
+    g.addColorStop(0, glow); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.save();
+    c.translate(w / 2, h * 0.9);
+    const s = tier === 'boss' ? Math.min(w / 250, h / 215) : Math.min(w / 140, h / 128);
+    c.scale(s, s);
+    drawMonster({ def: def, x: 0, y: 0, facing: 1, state: 'idle', stateT: 0, hitKick: 0, spawnT: 0, deadT: 0, uid: 2, phase: 1, animT: Math.random() * 5, preview: true }, t || 0);
     c.restore();
     ctx = oldCtx; canvas = oldCanvas;
   }
@@ -3069,6 +3091,7 @@ const R = (function () {
     }
     ctx.restore();
 
+    if (m.preview) return; // v8.5: 도감 프리뷰 캔버스에는 이름표·HP바 없이 몬스터만
     if (m.deadT > 0 || m.spawnT > 0.2) return;
 
     // ---- name + hp bar
@@ -5231,7 +5254,7 @@ const R = (function () {
   }
 
   return {
-    setup: setup, resize: resize, render: render, previewJob: previewJob, previewPet: previewPet, setFx: setFx, setQuality: setQuality, get quality() { return quality; }, drawZoneMap: drawZoneMap, drawWorldMap: drawWorldMap, drawCaracalOrbit: drawCaracalOrbit, drawDogeAura: drawDogeAura, drawDogeOrbit: drawDogeOrbit, get caracalReady() { return caracalReady; }, get dogeReady() { return dogeReady; }, get bossReady() { return bossReady; },
+    setup: setup, resize: resize, render: render, previewJob: previewJob, previewPet: previewPet, previewMonster: previewMonster, setFx: setFx, setQuality: setQuality, get quality() { return quality; }, drawZoneMap: drawZoneMap, drawWorldMap: drawWorldMap, drawCaracalOrbit: drawCaracalOrbit, drawDogeAura: drawDogeAura, drawDogeOrbit: drawDogeOrbit, get caracalReady() { return caracalReady; }, get dogeReady() { return dogeReady; }, get bossReady() { return bossReady; },
     get scale() { return scale; }, get viewW() { return viewW; }, get viewH() { return viewH; },
     worldToScreen: function (x, y) { return { x: (x - camX) * scale, y: (y - camY) * scale }; },
     screenToWorld: function (x, y) { return { x: x / scale + camX, y: y / scale + camY }; },

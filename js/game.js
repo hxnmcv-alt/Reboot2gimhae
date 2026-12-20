@@ -41,7 +41,7 @@
     pvpTimer: 0, pvpState: 'idle', pvpNotice: '', pvpBannerT: 0,
     pvpRemote: [], pvpSyncSig: '', pvpSyncT: 0, pvpResultOpen: false,
     lastSkill: null, lastAttackT: 0, lastSkillDeny: null, skillDenyCount: 0, petAssistCount: 0, lastPetAssist: 0, chat: { open: false, bubble: null },
-    fanfare: null,
+    fanfare: null, achSeen: {}, codexTab: 'ach', achClaimFx: null,
     layoutEditing: null, layoutEditItems: null, ctrlScale: 1, joyR: 52, joyKnobMax: 42, splashDone: false, tutCache: '',
     serverConfig: {}, serverConfigAt: 0, serverConfigBusy: false, serverConfigDirtyUntil: 0, serverCloseNoticed: false,
     admin: { filter: 'all', target: null, players: [], lastRefresh: 0, lastConfigRefresh: 0 },
@@ -252,6 +252,7 @@
       quest: { activeId: 'q1', prog: 0, doneIds: [] },
       stats: { kills: 0, elite: 0, boss: 0, deaths: 0, totalDmg: 0, bestDps: 0 },
       pvp: { rating: 1000, wins: 0, losses: 0, streak: 0, best: 1000 },
+      codex: { kills: {} }, ach: { claimed: [] },
       tutorial: { active: true, step: 0, moved: 0, hits: 0, done: false, skipped: false },
       serverId: 1, sound: true, created: Date.now(), savedAt: Date.now(),
       adminDmgMult: 1, adminHpMult: 1, expBuff: { v: 0, until: 0 },
@@ -272,6 +273,15 @@
     a.quest = Object.assign({}, def.quest, a.quest || {}); a.quest.doneIds = a.quest.doneIds || [];
     a.stats = Object.assign({}, def.stats, a.stats || {});
     a.pvp = Object.assign({}, def.pvp, a.pvp || {});
+    /* v8.5: 업적·도감 — 기존 저장본과 호환 (없으면 새로 만들고, 예전 퀘스트 기록으로 보스 도감을 살짝 채워 준다) */
+    if (!a.codex || typeof a.codex !== 'object') a.codex = { kills: {} };
+    if (!a.codex.kills || typeof a.codex.kills !== 'object') a.codex.kills = {};
+    CODEX_ORDER.forEach(function (id) { const v = Number(a.codex.kills[id]); a.codex.kills[id] = (isFinite(v) && v > 0) ? Math.floor(v) : 0; });
+    if (!a.codex.kills.suroKing && Array.isArray(a.quest.doneIds) && a.quest.doneIds.indexOf('q4') >= 0) a.codex.kills.suroKing = 1;
+    if (!a.codex.kills.gosanLord && Array.isArray(a.quest.doneIds) && a.quest.doneIds.indexOf('q5') >= 0) a.codex.kills.gosanLord = 1;
+    if (!a.ach || typeof a.ach !== 'object') a.ach = { claimed: [] };
+    if (!Array.isArray(a.ach.claimed)) a.ach.claimed = [];
+    a.ach.claimed = a.ach.claimed.filter(function (id) { return !!ACH_BY_ID[id]; });
     if (typeof a.adminDmgMult !== 'number' || !isFinite(a.adminDmgMult) || a.adminDmgMult <= 0) a.adminDmgMult = 1;
     if (typeof a.adminHpMult !== 'number' || !isFinite(a.adminHpMult) || a.adminHpMult <= 0) a.adminHpMult = 1;
     if (!a.expBuff || typeof a.expBuff !== 'object') a.expBuff = { v: 0, until: 0 };
@@ -303,6 +313,7 @@
     computeHero();
     G.acc.sound = G.acc.sound !== false;
     SFX.setEnabled(G.acc.sound);
+    ensureAchSeen();
   }
 
   /* ------------------------------------------------------- hero stats */
@@ -882,7 +893,7 @@
         if (G.modalOpen === 'modalBag') renderBag();
         syncSkillsHud();
       } else return;
-      saveAcc();
+      saveAcc(); checkAchUnlocks();
       if (G.modalOpen === 'modalChar') renderCharModal();
     }
     function poll() {
@@ -1263,6 +1274,7 @@
       const ni = nextAdvInfo();
       if (ni && ni.can) setTimeout(function () { toast(ni.special ? '🌟 ' + specialLabel(JOBS[acc.nodeId]) + ' 초월이 가능합니다! 캐릭터 창에서 초월하세요.' : '⚡ 전직이 가능합니다. 수련장 안내원 강산 또는 캐릭터 창에서 전직하세요.', 'gold', 3200); }, 1000);
       syncSkillsHud(); saveAcc();
+      checkAchUnlocks();
     }
   }
   function showLevelUpFx(lv) {
@@ -1282,6 +1294,9 @@
     if (tier !== 'normal') popup(e.x, e.y - 100, 'EXP +' + fmtNum(exp), '#8fe0ff', 22, false, null, { rise: 60, dur: 1.05 });
     spawnLoot(e.x, e.y, gold, tier, def); // v8.3: 골드·물약은 바닥에 떨어져 자석처럼 빨려와 수집된다
     acc.stats.kills++; if (tier === 'elite') acc.stats.elite++; if (tier === 'boss') acc.stats.boss++;
+    /* v8.5: 몬스터 도감 처치 수 누적 + 업적 달성 알림 */
+    if (acc.codex && acc.codex.kills) acc.codex.kills[def.id] = (acc.codex.kills[def.id] || 0) + 1;
+    checkAchUnlocks();
     questAdd(tier === 'normal' ? 'killNormal' : tier === 'elite' ? 'killElite' : 'killBoss', 1);
     if (def.finalBoss) questAdd('killFinalBoss', 1);
     burst(e.x, e.y - 40, def.accent, tier === 'boss' ? 40 : 14, tier === 'boss' ? 460 : 260, 8, true);
@@ -1399,7 +1414,7 @@
     shake(14); SFX.levelup(); flash(0.4);
     toast('🏆 <b>PVP 승리!</b> ' + esc(opp ? opp.name : '상대') + ' 격파 · 랭크 +' + gain + ' (' + before + ' → <b>' + pv.rating + '</b>)', 'gold', 3400);
     G.pvpState = 'won';
-    saveAcc(); syncPvpProfile(true); refreshPvpRemote();
+    saveAcc(); checkAchUnlocks(); syncPvpProfile(true); refreshPvpRemote();
     return { win: true, before: before, after: pv.rating, gain: gain, gold: gold, exp: exp };
   }
   function pvpRewardLose(opp) {
@@ -3036,6 +3051,13 @@
     const ni = nextAdvInfo(); const canAdv = ni && ni.can;
     $('advAlert').classList.toggle('hidden', !canAdv);
     $('btnChar').classList.toggle('alert', !!canAdv);
+    /* v8.5: 업적·도감 버튼 — 받을 보상이 있으면 금빛 알림, 진행 변화를 주기적으로 점검 */
+    const btnAch = $('btnAch');
+    if (btnAch) {
+      const claimN = achClaimableCount(acc);
+      if (btnAch.__n !== claimN) { btnAch.__n = claimN; btnAch.classList.toggle('alert', claimN > 0); btnAch.title = claimN > 0 ? claimN + '개 업적 보상 수령 가능! (U)' : '업적 & 몬스터 도감 (U)'; }
+    }
+    if (G.frameNo % 12 === 0) checkAchUnlocks();
     if (canAdv) setText($('advAlert'), (ni.special ? '🌟 ' + specialLabel(node) + ' ' + ni.stage + '초월 가능! 눌러서 초월하기' : '⬆ Lv.' + ni.need + ' 전직 가능! 눌러서 전직하기'));
     if (G.zoneKind === 'boss' || G.zoneKind === 'final' || G.zoneKind === 'pvp') {
       const b = G.enemies[0];
@@ -3204,8 +3226,164 @@
     else if (e.key === 'Escape') { e.preventDefault(); closeChat(); }
   });
 
+  /* ===================================================== v8.5: 업적 & 몬스터 도감 */
+  function codexKills(acc, id) { return (acc && acc.codex && acc.codex.kills && acc.codex.kills[id]) || 0; }
+  function codexDiscovered(acc) { return CODEX_ORDER.filter(function (id) { return codexKills(acc, id) > 0; }).length; }
+  function achMetricValue(acc, metric) {
+    if (!acc) return 0;
+    switch (metric) {
+      case 'kills': return acc.stats.kills || 0;
+      case 'elites': return acc.stats.elite || 0;
+      case 'level': return acc.level || 1;
+      case 'pets': return Object.keys(acc.inv.pets || {}).filter(function (id) { return acc.inv.pets[id] > 0; }).length;
+      case 'accessories': return (acc.inv.accessories || []).length;
+      case 'pvpWins': return (acc.pvp && acc.pvp.wins) || 0;
+      case 'discovered': return codexDiscovered(acc);
+      case 'suroKing': return codexKills(acc, 'suroKing');
+      case 'gosanLord': return codexKills(acc, 'gosanLord');
+      default: return 0;
+    }
+  }
+  function achProgress(acc, a) { return Math.min(achMetricValue(acc, a.metric), a.goal); }
+  function achComplete(acc, a) { return achMetricValue(acc, a.metric) >= a.goal; }
+  function achClaimed(acc, id) { return !!(acc && acc.ach && Array.isArray(acc.ach.claimed) && acc.ach.claimed.indexOf(id) >= 0); }
+  function achState(acc, a) {
+    if (achClaimed(acc, a.id)) return 'claimed';
+    return achComplete(acc, a) ? 'claimable' : 'locked';
+  }
+  function achClaimableList(acc) { return ACHIEVEMENTS.filter(function (a) { return achState(acc, a) === 'claimable'; }); }
+  function achClaimableCount(acc) { let n = 0; for (let i = 0; i < ACHIEVEMENTS.length; i++) if (achState(acc, ACHIEVEMENTS[i]) === 'claimable') n++; return n; }
+  function ensureAchSeen() {
+    G.achSeen = {};
+    if (!G.acc) return;
+    ACHIEVEMENTS.forEach(function (a) { if (achState(G.acc, a) === 'claimable') G.achSeen[a.id] = 1; });
+  }
+  function checkAchUnlocks() {
+    if (!G.acc || G.screen !== 'game') return;
+    const newly = [];
+    for (let i = 0; i < ACHIEVEMENTS.length; i++) {
+      const a = ACHIEVEMENTS[i];
+      if (!G.achSeen[a.id] && achComplete(G.acc, a) && !achClaimed(G.acc, a.id)) { G.achSeen[a.id] = 1; newly.push(a); }
+    }
+    if (!newly.length) return;
+    const first = newly[0];
+    toast('🏆 업적 달성! <b>' + esc(first.name) + '</b>' + (newly.length > 1 ? ' 외 ' + (newly.length - 1) + '개' : '') + ' — 🏆 업적·도감에서 보상 받으세요!', 'gold', 3400);
+    SFX.gift();
+    const btn = $('btnAch');
+    if (btn) { btn.classList.remove('achpulse'); void btn.offsetWidth; btn.classList.add('achpulse'); setTimeout(function () { btn.classList.remove('achpulse'); }, 1500); }
+  }
+  function achMetricText(acc, a) {
+    const v = achMetricValue(acc, a.metric);
+    if (a.metric === 'level') return '현재 Lv.' + acc.level + ' / 목표 Lv.' + a.goal;
+    if (a.metric === 'pets') return '보유 펫 ' + v + '종 / ' + a.goal + '종';
+    if (a.metric === 'accessories') return '악세사리 ' + v + '종 / ' + a.goal + '종';
+    if (a.metric === 'pvpWins') return 'PVP ' + v + '승 / ' + a.goal + '승';
+    if (a.metric === 'discovered') return '도감 ' + v + '종 / ' + a.goal + '종';
+    if (a.metric === 'elites') return '엘리트 ' + fmtNum(v) + '마리 / ' + a.goal + '마리';
+    if (a.metric === 'suroKing') return '김수로왕 ' + fmtNum(v) + '회 / ' + a.goal + '회 격파';
+    if (a.metric === 'gosanLord') return '원혼왕 ' + fmtNum(v) + '회 / ' + a.goal + '회 격파';
+    return '처치 ' + fmtNum(achProgress(acc, a)) + ' / ' + fmtNum(a.goal);
+  }
+  function achRewardText(r) { return '🪙 ' + fmtNum(r.gold || 0) + ' G' + (r.sp ? ' · ⭐ SP +' + r.sp : ''); }
+
+  function renderCodex() {
+    const acc = G.acc; if (!acc || !$('achList')) return;
+    if (!acc.ach || !Array.isArray(acc.ach.claimed)) acc.ach = { claimed: [] };
+    const tab = G.codexTab === 'bestiary' ? 'bestiary' : 'ach';
+    /* 업적 */
+    $('achList').innerHTML = ACHIEVEMENTS.map(function (a) {
+      const stt = achState(acc, a);
+      const pct = clamp(achProgress(acc, a) / a.goal * 100, 0, 100);
+      const stateLabel = stt === 'claimed' ? '✓ 수령 완료' : stt === 'claimable' ? '🎁 보상 받기 가능!' : '진행 중 ' + Math.floor(pct) + '%';
+      const side = stt === 'claimable'
+        ? '<button type="button" class="it-btn gold small ach-claim-btn" data-claim-ach="' + a.id + '">🎁 보상 받기</button>'
+        : stt === 'claimed' ? '<span class="ach-claimed-mark">✓ 완료</span>' : '<span class="ach-lock-mark">🔒 ' + Math.floor(pct) + '%</span>';
+      return '<div class="ach-card ' + stt + '" data-ach="' + a.id + '" data-ach-state="' + stt + '">' +
+        '<div class="ach-ico">' + a.icon + '</div>' +
+        '<div class="ach-main">' +
+          '<div class="ach-top"><span class="ach-name">' + esc(a.name) + '</span><span class="ach-state">' + stateLabel + '</span></div>' +
+          '<div class="ach-desc">' + esc(a.desc) + '</div>' +
+          '<div class="ach-bar"><div class="ach-fill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+          '<div class="ach-meta"><span>' + esc(achMetricText(acc, a)) + '</span><span class="ach-reward">' + achRewardText(a.reward) + '</span></div>' +
+        '</div>' +
+        '<div class="ach-side">' + side + '</div>' +
+      '</div>';
+    }).join('');
+    /* 몬스터 도감 */
+    $('bestiaryGrid').innerHTML = CODEX_SECTIONS.map(function (sec) {
+      const cards = sec.ids.map(function (id) {
+        const def = MONSTERS[id]; const info = CODEX_INFO[id] || { name: def.name, icon: '❓', desc: '' };
+        const kills = codexKills(acc, id); const found = kills > 0;
+        const tierTxt = def.tier === 'boss' ? 'BOSS' : def.tier === 'elite' ? 'ELITE' : 'NORMAL';
+        if (!found) {
+          return '<div class="beast-card locked ' + def.tier + '" data-beast="' + id + '" data-beast-found="0">' +
+            '<div class="beast-art"><span class="beast-q">?</span></div>' +
+            '<div class="beast-body"><span class="beast-tier ' + def.tier + '">' + tierTxt + '</span>' +
+            '<div class="beast-name">미발견</div><div class="beast-kills">아직 만나지 못한 몬스터</div></div></div>';
+        }
+        return '<div class="beast-card found ' + def.tier + '" data-beast="' + id + '" data-beast-found="1">' +
+          '<div class="beast-art"><canvas width="240" height="180" data-beast-cv="' + id + '"></canvas></div>' +
+          '<div class="beast-body"><span class="beast-tier ' + def.tier + '">' + tierTxt + '</span>' +
+          '<div class="beast-name">' + info.icon + ' ' + esc(info.name) + '</div>' +
+          '<div class="beast-desc">' + esc(info.desc) + '</div>' +
+          '<div class="beast-kills">⚔ 처치 <b>' + fmtNum(kills) + '</b>마리</div></div></div>';
+      }).join('');
+      const foundN = sec.ids.filter(function (id) { return codexKills(acc, id) > 0; }).length;
+      return '<div class="bestiary-sec"><div class="bestiary-head"><span>' + sec.icon + ' ' + sec.title + '</span><em>' + foundN + ' / ' + sec.ids.length + '</em></div><div class="bestiary-cards">' + cards + '</div></div>';
+    }).join('');
+    /* 탭 · 요약 · 배지 */
+    const states = ACHIEVEMENTS.map(function (a) { return achState(acc, a); });
+    const claimedN = states.filter(function (s) { return s === 'claimed'; }).length;
+    const claimN = states.filter(function (s) { return s === 'claimable'; }).length;
+    const discN = codexDiscovered(acc);
+    $('codexSummary').innerHTML = '<span class="cs-item">🏆 업적 <b>' + claimedN + '/' + ACHIEVEMENTS.length + '</b></span>' +
+      '<span class="cs-item cs-ready' + (claimN ? ' on' : '') + '">🎁 받을 보상 <b>' + claimN + '</b>개</span>' +
+      '<span class="cs-item">📖 도감 <b>' + discN + '/' + CODEX_ORDER.length + '</b> 발견</span>';
+    const badge = $('achTabBadge'); if (badge) { badge.textContent = String(claimN); badge.classList.toggle('hidden', claimN <= 0); }
+    const bbadge = $('bestiaryTabBadge'); if (bbadge) bbadge.textContent = discN + '/' + CODEX_ORDER.length;
+    if ($('tabAch')) $('tabAch').classList.toggle('on', tab === 'ach');
+    if ($('tabBestiary')) $('tabBestiary').classList.toggle('on', tab === 'bestiary');
+    if ($('achPane')) $('achPane').classList.toggle('hidden', tab !== 'ach');
+    if ($('bestiaryPane')) $('bestiaryPane').classList.toggle('hidden', tab !== 'bestiary');
+  }
+  function drawCodexPreviews() {
+    if (!G.acc || !$('bestiaryGrid')) return;
+    const cvs = $('bestiaryGrid').querySelectorAll('canvas[data-beast-cv]');
+    for (let i = 0; i < cvs.length; i++) { const cv = cvs[i]; const def = MONSTERS[cv.dataset.beastCv]; if (def) R.previewMonster(cv, def, G.time + i * 0.85); }
+  }
+  function openCodexModal(tab) {
+    if (G.dead) return;
+    SFX.click(); closeDialogue();
+    const rw = $('codexRewardToast'); if (rw) { rw.classList.add('hidden'); rw.classList.remove('show'); clearTimeout(rw.__t); }
+    if (tab) G.codexTab = tab;
+    if (G.codexTab !== 'bestiary') G.codexTab = 'ach';
+    renderCodex(); openModal('modalCodex');
+    if (G.codexTab === 'bestiary') { try { drawCodexPreviews(); } catch (e) { } }
+  }
+  function claimAchievement(id) {
+    const acc = G.acc; const a = ACH_BY_ID[id]; if (!acc || !a) return false;
+    if (achState(acc, a) !== 'claimable') { SFX.deny(); return false; }
+    if (!acc.ach || !Array.isArray(acc.ach.claimed)) acc.ach = { claimed: [] };
+    acc.ach.claimed.push(id);
+    acc.gold = (Number(acc.gold) || 0) + (a.reward.gold || 0);
+    acc.sp = (Number(acc.sp) || 0) + (a.reward.sp || 0);
+    G.achSeen[id] = 1;
+    computeHero(); saveAcc(); SFX.gift();
+    G.achClaimFx = { id: id, at: G.time };
+    toast('🏆 <b>' + esc(a.name) + '</b> 보상 수령! 🪙 +' + fmtNum(a.reward.gold) + ' G' + (a.reward.sp ? ' · ⭐ SP +' + a.reward.sp : ''), 'gold', 2800);
+    /* v8.5: 모달 안에서도 바로 보이는 보상 수령 배너 (토스트는 모달 뒤에 가려짐) */
+    const rw = $('codexRewardToast');
+    if (rw) {
+      rw.innerHTML = '🎁 <b>' + esc(a.name) + '</b> 보상 수령! 🪙 <b>+' + fmtNum(a.reward.gold) + ' G</b>' + (a.reward.sp ? ' · ⭐ <b>SP +' + a.reward.sp + '</b>' : '');
+      rw.classList.remove('hidden'); rw.classList.remove('show'); void rw.offsetWidth; rw.classList.add('show');
+      clearTimeout(rw.__t); rw.__t = setTimeout(function () { rw.classList.remove('show'); setTimeout(function () { rw.classList.add('hidden'); }, 230); }, 2600);
+    }
+    renderCodex();
+    return true;
+  }
+
   /* =========================================================== MODALS */
-  const MODAL_IDS = ['modalChar', 'modalBag', 'modalPet', 'modalQuest', 'modalServer', 'modalShop', 'modalGacha', 'modalAdv', 'modalHelp', 'modalSettings', 'modalMap', 'modalPvp', 'modalAdmin'];
+  const MODAL_IDS = ['modalChar', 'modalBag', 'modalPet', 'modalQuest', 'modalCodex', 'modalServer', 'modalShop', 'modalGacha', 'modalAdv', 'modalHelp', 'modalSettings', 'modalMap', 'modalPvp', 'modalAdmin'];
   function openModal(id) { G.modalOpen = id; if (G.chat.open) closeChat(); $(id).classList.remove('hidden'); }
   function closeModal(id) {
     if (id === 'modalGacha' && G.gacha && G.gacha.stage === 'shake') return;
@@ -3408,7 +3586,7 @@
     const pdef = PET_BY_ID[id]; if (!pdef) return;
     acc.inv.pets[pdef.id] = (acc.inv.pets[pdef.id] || 0) + 1;
     if (!acc.pet) { acc.pet = pdef.id; if (G.player) G.pet.def = pdef; }
-    computeHero(); saveAcc(); syncSkillsHud(); SFX.buy();
+    computeHero(); saveAcc(); syncSkillsHud(); SFX.buy(); checkAchUnlocks();
     toast('🐾 <b>' + pdef.name + '</b> (' + PET_TIERS[pdef.tier].name + ') 지급 완료! (보유 ×' + acc.inv.pets[pdef.id] + ')', 'gold', 2400);
     adminStatus('펫 지급 완료: ' + pdef.name + ' (' + PET_TIERS[pdef.tier].name + ')', 'good');
     if (G.modalOpen === 'modalPet') renderPetModal();
@@ -3418,7 +3596,7 @@
     const a = ACC_BY_ID[id]; if (!a) return;
     if (!acc.inv.accessories.includes(id)) acc.inv.accessories.push(id);
     if (!acc.equipped[a.slot]) acc.equipped[a.slot] = id;
-    computeHero(); saveAcc(); syncSkillsHud(); SFX.buy();
+    computeHero(); saveAcc(); syncSkillsHud(); SFX.buy(); checkAchUnlocks();
     toast('💍 <b>' + a.name + '</b> 지급 완료! (' + a.slotName + ')', 'gold', 2400);
     adminStatus('악세사리 지급 완료: ' + a.name, 'good');
     if (G.modalOpen === 'modalBag') renderBag();
@@ -3705,7 +3883,7 @@
           if (acc.inv.accessories.includes(a.id)) { if (acc.equipped[a.slot] === a.id) unequipSlot(a.slot); else equipAcc(a.id); renderShop(); return; }
           if (acc.gold < a.price) { toast('골드가 부족합니다!', 'bad'); SFX.deny(); return; }
           acc.gold -= a.price; acc.inv.accessories.push(a.id); acc.equipped[a.slot] = a.id;
-          computeHero(); SFX.buy(); saveAcc();
+          computeHero(); SFX.buy(); saveAcc(); checkAchUnlocks();
           toast('🎉 <b>' + a.name + '</b> 구매 & 장착 완료! ' + bonusText(a.bonus), 'gold', 2400);
           renderShop(); syncSkillsHud();
         });
@@ -3783,7 +3961,7 @@
     g.stage = 'reveal'; g.pet = pdef; g.tier = roll.tier; g.isNew = isNew;
     let autoEquipped = false;
     if (!acc.pet) { acc.pet = pdef.id; G.pet.def = pdef; autoEquipped = true; }
-    computeHero(); saveAcc();
+    computeHero(); saveAcc(); checkAchUnlocks();
     // ---- v5: 화면 플래시 + 회전 빛줄기 + 등급색 충격파 버스트 + 패널 퀘이크 ----
     const flashEl = $('gachaFlash'); flashEl.classList.remove('go'); void flashEl.offsetWidth; flashEl.classList.add('go');
     const burstEl = $('gachaBurst'); burstEl.style.setProperty('--burst', tier.color); burstEl.classList.remove('go'); void burstEl.offsetWidth; burstEl.classList.add('go');
@@ -4081,6 +4259,19 @@
   $('btnBag').addEventListener('click', openBagModal);
   $('btnPet').addEventListener('click', openPetModal);
   $('btnQuest').addEventListener('click', openQuestModal);
+  if ($('btnAch')) $('btnAch').addEventListener('click', function () { openCodexModal(); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-codex-tab]'), function (b) {
+    b.addEventListener('click', function () {
+      SFX.click(); G.codexTab = b.dataset.codexTab === 'bestiary' ? 'bestiary' : 'ach'; renderCodex();
+      if (G.codexTab === 'bestiary') { try { drawCodexPreviews(); } catch (e) { } }
+    });
+  });
+  if ($('achList')) $('achList').addEventListener('click', function (e) {
+    const btn = e.target && e.target.closest ? e.target.closest('[data-claim-ach]') : null;
+    if (!btn) return;
+    e.preventDefault();
+    claimAchievement(btn.dataset.claimAch);
+  });
   $('btnServer').addEventListener('click', openServerModal);
   $('btnMap').addEventListener('click', openMapModal);
   $('btnPvp').addEventListener('click', openPvpModal);
@@ -4335,6 +4526,7 @@
     else if (k === 'b') openBagModal();
     else if (k === 'p') openPetModal();
     else if (k === 'j') openQuestModal();
+    else if (k === 'u') openCodexModal('ach');
     else if (k === 'm') openMapModal();
     else if (k === 'h') openModal('modalHelp');
     else if (k === 'escape') closeDialogue();
@@ -4378,6 +4570,7 @@
     if (G.modalOpen === 'modalAdv') animateAdvCards();
     else if (G.modalOpen === 'modalChar' && G.frameNo % 2 === 0) { try { R.previewJob($('charPreviewCv'), G.acc.nodeId, G.time, { caracal: !!G.H.caracal, doge: !!G.H.doge }); } catch (e) { } }
     else if (G.modalOpen === 'modalPet' && G.frameNo % 2 === 0) drawPetCanvases();
+    else if (G.modalOpen === 'modalCodex' && G.codexTab === 'bestiary' && G.frameNo % 4 === 0) { try { drawCodexPreviews(); } catch (e) { } }
     else if (G.modalOpen === 'modalMap' && G.frameNo % 8 === 0) { try { renderMapModal(); } catch (e) { } }
     else if (G.modalOpen === 'modalPvp' && G.frameNo % 20 === 0) { try { renderPvpModal(); } catch (e) { } }
     if (G.modalOpen === 'modalAdmin' && G.frameNo % 75 === 0) {
@@ -4532,7 +4725,10 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '8.4.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '8.5.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        codex: G.acc ? { kills: Object.assign({}, (G.acc.codex && G.acc.codex.kills) || {}), found: (G.acc.codex ? CODEX_ORDER.filter(function (id) { return codexKills(G.acc, id) > 0; }) : []), discovered: codexDiscovered(G.acc) } : null,
+        ach: G.acc ? { total: ACHIEVEMENTS.length, claimed: (G.acc.ach && G.acc.ach.claimed ? G.acc.ach.claimed.slice() : []), claimable: achClaimableList(G.acc).map(function (a) { return a.id; }), states: (function () { const o = {}; ACHIEVEMENTS.forEach(function (a) { o[a.id] = achState(G.acc, a); }); return o; })() } : null,
+        codexTab: G.codexTab, achSeen: Object.keys(G.achSeen || {}), achClaimFx: G.achClaimFx,
         petInfo: G.pet && G.pet.def ? { name: G.pet.def.name, id: G.pet.def.id, tier: G.pet.def.tier, x: Math.round(G.pet.x), y: Math.round(G.pet.y), dir: G.pet.dir, hopT: Math.round((G.pet.hopT || 0) * 100) / 100, spd: Math.round(G.pet.spd || 0), assistT: Math.round((G.pet.assistT || 0) * 100) / 100, assistCd: Math.round((G.pet.assistCd || 0) * 100) / 100 } : null,
         petAssistCount: G.petAssistCount || 0, lastPetAssist: G.lastPetAssist || 0,
         lastSkillDeny: G.lastSkillDeny || null, skillDenyCount: G.skillDenyCount || 0,
@@ -4583,7 +4779,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '8.4.0',
+    version: '8.5.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

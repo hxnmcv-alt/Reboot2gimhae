@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141226">
-  <meta name="description" content="리부트 김해: 각성 v8.4 — 몹·엘리트·사신수 펫 비주얼 구분 강화·발광 왕관·부활 무적·MP 부족 터치 피드백·퀘스트 완료 골드 알림과 60fps 최적화를 담은 실시간 온라인 1v1 PVP 액션 RPG.">
-  <title>리부트 김해: 각성 v8.4 — 몹·엘리트·펫 비주얼 · 부활 무적 · 퀘스트 완료 알림 · 실시간 1v1 PVP 액션 RPG</title>
-  <link rel="stylesheet" href="style.css?v=13">
+  <meta name="description" content="리부트 김해: 각성 v8.5 — 몬스터·보스 도감과 보상받는 업적 시스템, 6개 구역 모바일 최적화, 사신수 펫 지원·부활 무적·실시간 온라인 1v1 PVP 액션 RPG.">
+  <title>리부트 김해: 각성 v8.5 — 업적 & 몬스터 도감 · 6개 구역 모바일 최적화 · 실시간 1v1 PVP 액션 RPG</title>
+  <link rel="stylesheet" href="style.css?v=14">
 </head>
 <body data-screen="title" data-orient="portrait">
   <canvas id="game" aria-label="리부트 김해: 각성 게임 화면"></canvas>
@@ -43,6 +43,7 @@
         <button type="button" class="menu-btn" id="btnBag"><span class="mi">🎒</span><span>가방</span></button>
         <button type="button" class="menu-btn" id="btnPet"><span class="mi">🐾</span><span>펫</span></button>
         <button type="button" class="menu-btn" id="btnQuest"><span class="mi">📜</span><span>퀘스트</span></button>
+        <button type="button" class="menu-btn" id="btnAch"><span class="mi">🏆</span><span>업적·도감</span></button>
         <button type="button" class="menu-btn" id="btnMap"><span class="mi">🗺</span><span>지도</span></button>
         <button type="button" class="menu-btn" id="btnPvp"><span class="mi">⚔</span><span>PVP</span></button>
         <button type="button" class="menu-btn" id="btnServer"><span class="mi">🌐</span><span>서버</span></button>
@@ -143,7 +144,7 @@
     <div class="title-rays" aria-hidden="true"></div>
     <div class="title-inner">
       <div class="title-crown" aria-hidden="true">✦ ⚜ ✦</div>
-      <div class="title-badge">👑 초고퀄 액션 RPG · v8.4 몹·엘리트·펫 비주얼·부활 무적·퀘스트 알림</div>
+      <div class="title-badge">👑 초고퀄 액션 RPG · v8.5 업적 & 몬스터 도감·보상 수령·전 구역 모바일 최적화</div>
       <h1 class="logo"><span class="l1">리부트</span> <span class="l2">김해</span><em class="l3">각성</em></h1>
       <div class="title-rule" aria-hidden="true"><i></i>✦<i></i></div>
       <p class="title-sub">학번 계정으로 어느 기기에서든 이어서 플레이! 같은 서버의 실제 플레이어와 함께 즐기는 실시간 액션 RPG!</p>
@@ -271,6 +272,25 @@
     <div class="panel">
       <div class="panel-head"><h2>📜 퀘스트</h2><button type="button" class="x-btn" data-close="modalQuest">✕</button></div>
       <div id="questList" class="quest-list modal-scroll"></div>
+    </div>
+  </div>
+
+  <!-- ============================== 업적 & 도감 ============================== -->
+  <div id="modalCodex" class="modal hidden">
+    <div class="panel wide codex-panel">
+      <div class="panel-head"><h2>🏆 업적 & 도감</h2><button type="button" class="x-btn" data-close="modalCodex">✕</button></div>
+      <div id="codexRewardToast" class="codex-reward-toast hidden" role="status" aria-live="polite"></div>
+      <div class="codex-tabs" role="tablist">
+        <button type="button" class="codex-tab on" id="tabAch" data-codex-tab="ach" role="tab">🏆 업적 <span id="achTabBadge" class="codex-badge hidden">0</span></button>
+        <button type="button" class="codex-tab" id="tabBestiary" data-codex-tab="bestiary" role="tab">📖 몬스터 도감 <span id="bestiaryTabBadge" class="codex-badge">0/11</span></button>
+      </div>
+      <div id="codexSummary" class="codex-summary"></div>
+      <div id="achPane" class="codex-pane modal-scroll">
+        <div id="achList" class="ach-list"></div>
+      </div>
+      <div id="bestiaryPane" class="codex-pane modal-scroll hidden">
+        <div id="bestiaryGrid" class="bestiary-grid"></div>
+      </div>
     </div>
   </div>
 
@@ -414,7 +434,7 @@
   <!-- ============================== 관리자 패널 (v7 · 특별 계정 전용) ============================== -->
   <div id="modalAdmin" class="modal hidden">
     <div class="panel wide admin-panel">
-      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8.4</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
+      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8.5</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
       <div class="admin-body modal-scroll">
         <div class="admin-grid">
           <section class="admin-sec self-sec">
@@ -539,7 +559,8 @@
         <li><b>물약</b> — <kbd>1</kbd> · 가방에서 빠른 슬롯으로 지정한 HP 물약</li>
         <li><b>대화 / 포탈</b> — <kbd>F</kbd> 또는 가까이서 나타나는 <b>대화</b> 버튼</li>
         <li><b>온라인 채팅</b> — <kbd>T</kbd> 또는 💬 버튼 · 같은 서버 · 같은 지역의 실제 플레이어 머리 위에 말풍선으로 표시됩니다</li>
-        <li><b>메뉴</b> — 우상단 버튼 또는 <kbd>C</kbd> 캐릭터 · <kbd>B</kbd> 가방 · <kbd>P</kbd> 펫 · <kbd>J</kbd> 퀘스트 · <kbd>M</kbd> 지도 · <kbd>H</kbd> 도움말</li>
+        <li><b>메뉴</b> — 우상단 버튼 또는 <kbd>C</kbd> 캐릭터 · <kbd>B</kbd> 가방 · <kbd>P</kbd> 펫 · <kbd>J</kbd> 퀘스트 · <kbd>U</kbd> 업적·도감 · <kbd>M</kbd> 지도 · <kbd>H</kbd> 도움말</li>
+        <li><b>🏆 업적 & 도감</b> — 몬스터·보스를 처치하면 도감에 기록되고, 업적을 달성하면 <b>골드·SP 보상</b>을 받을 수 있어요!</li>
       </ul>
       <div class="help-tips modal-scroll">
         <p>🏯 <b>세이프존</b> 김해 수련광장: 허수아비 DPS 측정, 악세사리·물약·펫 상점, 5개 포탈(일반·엘리트·수로왕릉·PVP 아레나·김해구산중학교).</p>
@@ -562,14 +583,14 @@
     <div class="splash-ring r3"></div>
     <div id="splashParticles" class="splash-particles"></div>
     <div class="splash-logo"><span class="sl1">리부트</span> <span class="sl2">김해</span><em>각성</em></div>
-    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8.4 ✦</div>
+    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8.5 ✦</div>
     <div class="splash-skip">화면을 탭하면 건너뛰기</div>
   </div>
 
-  <script src="js/data.js?v=13"></script>
-  <script src="js/accounts.js?v=13"></script>
-  <script src="js/audio.js?v=13"></script>
-  <script src="js/render.js?v=13"></script>
-  <script src="js/game.js?v=13"></script>
+  <script src="js/data.js?v=14"></script>
+  <script src="js/accounts.js?v=14"></script>
+  <script src="js/audio.js?v=14"></script>
+  <script src="js/render.js?v=14"></script>
+  <script src="js/game.js?v=14"></script>
 </body>
 </html>
