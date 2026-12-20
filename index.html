@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141226">
-  <meta name="description" content="리부트 김해: 각성 v8.2 — 구역별 랜드마크·가야 금란 분수·수로왕릉·구산중 운동장·토너먼트 아레나와 모바일 모달 폴리시까지 담은 실시간 온라인 1v1 PVP 액션 RPG.">
-  <title>리부트 김해: 각성 v8.2 — 구역별 랜드마크 · 모바일 UX 대개편 · 실시간 1v1 PVP 액션 RPG</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <meta name="description" content="리부트 김해: 각성 v8.3 — 전투 타격감·원소 스파크·무기 궤적·보스 예고 강화·장비 스탯 비교·자동 물약·드롭 루팅 자석과 모바일 60fps 최적화를 담은 실시간 온라인 1v1 PVP 액션 RPG.">
+  <title>리부트 김해: 각성 v8.3 — 전투 타격감 · 보스 예고 · 장비 비교 · 60fps 최적화 · 실시간 1v1 PVP 액션 RPG</title>
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body data-screen="title" data-orient="portrait">
   <canvas id="game" aria-label="리부트 김해: 각성 게임 화면"></canvas>
@@ -54,6 +54,7 @@
         <button type="button" class="menu-btn round wide" id="btnOrient" title="세로/가로 모드 전환">◫ 가로</button>
         <button type="button" class="menu-btn round wide admin-btn hidden" id="btnAdmin" title="관리자 패널 (특별 계정 전용)">⚙️ 관리자</button>
       </div>
+      <button type="button" id="btnAutoPot" class="auto-pot-chip" title="자동 물약 — HP 35% 이하 시 보유 HP 물약 자동 사용"><span>🧪 자동 물약</span><b id="autoPotState">OFF</b></button>
     </div>
 
     <button type="button" id="advAlert" class="hidden">⬆ 전직 가능!</button>
@@ -140,7 +141,7 @@
     <div class="title-rays" aria-hidden="true"></div>
     <div class="title-inner">
       <div class="title-crown" aria-hidden="true">✦ ⚜ ✦</div>
-      <div class="title-badge">👑 초고퀄 액션 RPG · v8.2 구역별 랜드마크·모바일 UX 개편</div>
+      <div class="title-badge">👑 초고퀄 액션 RPG · v8.3 전투 타격감·보스 예고·장비 비교·60fps</div>
       <h1 class="logo"><span class="l1">리부트</span> <span class="l2">김해</span><em class="l3">각성</em></h1>
       <div class="title-rule" aria-hidden="true"><i></i>✦<i></i></div>
       <p class="title-sub">학번 계정으로 어느 기기에서든 이어서 플레이! 같은 서버의 실제 플레이어와 함께 즐기는 실시간 액션 RPG!</p>
@@ -338,6 +339,9 @@
         <div class="set-sub">✨ 이펙트 효과</div>
         <div class="set-row"><label for="setFx">이펙트 켜기/끄기</label><label class="switch"><input id="setFx" type="checkbox" checked><span class="slider"></span></label><span id="setFxVal">100%</span></div>
         <div class="set-row"><label for="setFxLevel">이펙트 강도</label><input id="setFxLevel" type="range" min="0" max="100" value="100"><span class="muted">화면 흔들림·파티클·발광</span></div>
+        <div class="set-sub">🧪 자동 물약 · 전투 편의</div>
+        <div class="set-row"><label for="setAutoPot">HP 35% 이하 시 자동 물약</label><label class="switch"><input id="setAutoPot" type="checkbox"><span class="slider"></span></label><span id="setAutoPotVal">꺼짐</span></div>
+        <p class="set-note">켜면 전투 중 HP가 35% 이하로 떨어질 때 보유한 HP 물약을 자동으로 사용합니다. HUD 오른쪽 위의 🧪 자동 물약 버튼으로도 바로 켜고 끌 수 있어요.</p>
         <div class="set-sub">🔢 데미지 표시 · 그래픽 품질</div>
         <div class="set-row"><label for="setDmgNum">데미지 숫자 표시</label><label class="switch"><input id="setDmgNum" type="checkbox" checked><span class="slider"></span></label><span id="setDmgNumVal">켜짐</span></div>
         <div class="set-row"><label>그래픽 품질</label><div class="quality-row" id="qualityRow">
@@ -408,7 +412,7 @@
   <!-- ============================== 관리자 패널 (v7 · 특별 계정 전용) ============================== -->
   <div id="modalAdmin" class="modal hidden">
     <div class="panel wide admin-panel">
-      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8.2</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
+      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8.3</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
       <div class="admin-body modal-scroll">
         <div class="admin-grid">
           <section class="admin-sec self-sec">
@@ -556,14 +560,14 @@
     <div class="splash-ring r3"></div>
     <div id="splashParticles" class="splash-particles"></div>
     <div class="splash-logo"><span class="sl1">리부트</span> <span class="sl2">김해</span><em>각성</em></div>
-    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8.2 ✦</div>
+    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8.3 ✦</div>
     <div class="splash-skip">화면을 탭하면 건너뛰기</div>
   </div>
 
-  <script src="js/data.js?v=11"></script>
-  <script src="js/accounts.js?v=11"></script>
-  <script src="js/audio.js?v=11"></script>
-  <script src="js/render.js?v=11"></script>
-  <script src="js/game.js?v=11"></script>
+  <script src="js/data.js?v=12"></script>
+  <script src="js/accounts.js?v=12"></script>
+  <script src="js/audio.js?v=12"></script>
+  <script src="js/render.js?v=12"></script>
+  <script src="js/game.js?v=12"></script>
 </body>
 </html>

@@ -1926,3 +1926,26 @@ body.landscape-ui.compact-h .bi-sub { font-size: 11px; }
   .abtn.skill .cd::after { font-size: 16px; }
   .abtn.small .cd::after { font-size: 15px; }
 }
+
+/* =========================================================================
+   v8.3 (Round 3) — 자동 물약 HUD 토글 · 장비 스탯 비교 델타 · 전투 타격감 UI
+   ========================================================================= */
+.auto-pot-chip {
+  display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+  border: 2px solid #8a94b8; background: linear-gradient(180deg, rgba(32, 26, 58, 0.95), rgba(16, 12, 32, 0.96));
+  color: #c8d2ee; font-size: 11px; font-weight: 900; line-height: 1.1; cursor: pointer;
+  box-shadow: 0 0 0 1.5px #0b0918, 0 3px 0 rgba(0, 0, 0, 0.55); touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.auto-pot-chip b { font-size: 10px; padding: 1.5px 6px; border-radius: 8px; background: #3a3558; color: #aab2cc; letter-spacing: 0.3px; }
+.auto-pot-chip.on { border-color: #7dffa0; color: #ecfff2; background: linear-gradient(180deg, rgba(24, 62, 42, 0.95), rgba(10, 30, 22, 0.96)); }
+.auto-pot-chip.on b { background: linear-gradient(180deg, #8dffb0, #2fb85a); color: #06381a; }
+.auto-pot-chip:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+body.landscape-ui.compact-h .auto-pot-chip { font-size: 9.5px; padding: 2px 8px; }
+body.landscape-ui.compact-h .auto-pot-chip b { font-size: 9px; padding: 1px 5px; }
+
+.it-delta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 3px 0 3px; font-size: 11px; font-weight: 900; line-height: 1.35; }
+.it-delta .up { color: #1f8a46; background: #e2f8e9; border: 1.5px solid #9be0b3; border-radius: 7px; padding: 1px 6px; white-space: nowrap; }
+.it-delta .down { color: #c22a3a; background: #fde8eb; border: 1.5px solid #f0a8b2; border-radius: 7px; padding: 1px 6px; white-space: nowrap; }
+.it-delta .eq-now { color: #6a5a8a; background: #f1ecfb; border: 1.5px solid #d6cbf0; border-radius: 7px; padding: 1px 6px; white-space: nowrap; }
+.set-row label.switch { min-width: 0; width: 46px; flex: 0 0 46px; }

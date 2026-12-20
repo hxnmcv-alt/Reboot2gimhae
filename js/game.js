@@ -20,10 +20,10 @@
   /* ------------------------------------------------------ game state */
   const G = {
     screen: 'title', accountId: null, acc: null, H: null,
-    settings: { bgm: 0.55, sfx: 0.8, fx: 1, orientation: 'auto', damageNumbers: true, quality: 'high', layout: { preset: 'default' } },
+    settings: { bgm: 0.55, sfx: 0.8, fx: 1, orientation: 'auto', damageNumbers: true, quality: 'high', autoPotion: false, layout: { preset: 'default' } },
     serverId: 1, zoneKind: 'safe', zone: null, player: null,
     buffs: { atk: { v: 0, until: 0 }, spd: { v: 0, until: 0 } },
-    enemies: [], dummies: [], effects: [], popups: [], particles: [], orbs: [], shots: [], pending: [], rings: [], decals: [],
+    enemies: [], dummies: [], effects: [], popups: [], particles: [], orbs: [], shots: [], pending: [], rings: [], decals: [], loot: [],
     pet: { x: 0, y: 0, dir: 1, def: null },
     time: 0, cam: null, shake: 0, flash: 0, hitStop: 0,
     portalDwell: 0, portalCooldown: 0, activePortal: null, nearPortal: null,
@@ -172,6 +172,7 @@
           G.settings.fx = clamp(typeof d.fx === 'number' ? d.fx : 1, 0, 1);
           if (['auto', 'portrait', 'landscape'].indexOf(d.orientation) >= 0) G.settings.orientation = d.orientation;
           if (typeof d.damageNumbers === 'boolean') G.settings.damageNumbers = d.damageNumbers;
+          if (typeof d.autoPotion === 'boolean') G.settings.autoPotion = d.autoPotion;
           if (['high', 'medium', 'low'].indexOf(d.quality) >= 0) G.settings.quality = d.quality;
           G.settings.layout = sanitizeLayout(d.layout);
         }
@@ -225,7 +226,8 @@
     const cur = s === 'auto' ? phys : s;
     const bo = $('btnOrient');
     if (bo) { bo.textContent = cur === 'portrait' ? '◫ 가로' : '▯ 세로'; bo.title = cur === 'portrait' ? '가로모드로 전환' : '세로모드로 전환'; }
-    Array.prototype.forEach.call(document.querySelectorAll('[data-orient]'), function (b) {
+    /* v8.3: <body data-orient>까지 선택되어 화면 아무 곳이나 탭하면 orientation이 'portrait'으로 덮여쓰이던 버그 수정 — 실제 버튼만 바인딩 */
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-orient]'), function (b) {
       b.classList.toggle('on', b.dataset.orient === s);
     });
   }
@@ -983,7 +985,7 @@
     const acc = G.acc;
     G.zoneKind = kind;
     G.zone = buildZone(G.serverId, kind);
-    G.effects = []; G.popups = []; G.particles = []; G.orbs = []; G.shots = []; G.pending = []; G.rings = []; G.decals = [];
+    G.effects = []; G.popups = []; G.particles = []; G.orbs = []; G.shots = []; G.pending = []; G.rings = []; G.decals = []; G.loot = [];
     G.enemies = []; G.dummies = [];
     G.portalDwell = 0; G.portalCooldown = 1.0; G.activePortal = null;
     G.dummyTotal = 0; G.dummyRecent = []; G.dummyLastHit = -99; G.dummyBest = 0;
@@ -1055,7 +1057,7 @@
     const e = {
       uid: G.uid++, def: def, x: x, y: y, homeX: x, homeY: y, level: level, hp: hp, maxHp: hp,
       radius: def.radius, facing: 1, state: 'idle', stateT: 0, windupDur: def.windup, atkCd: 0, specialCd: rand(2.5, 4.5),
-      hitFlash: 0, spawnT: 0.4, deadT: 0, respawnT: 0, stunT: 0, phase: 1, bossCd: 1.6, patternIdx: 0,
+      hitFlash: 0, spawnT: 0.4, deadT: 0, respawnT: 0, stunT: 0, phase: 1, bossCd: 1.6, patternIdx: 0, hitKick: 0,
       animT: Math.random() * 5, wanderT: rand(1, 3), tx: x, ty: y, chargeDir: 0, chargeHit: false, hpShowT: 0,
     };
     G.enemies.push(e); return e;
@@ -1150,19 +1152,43 @@
     if (crit) dmg *= H.critDmg;
     return { amount: dmg, crit: crit };
   }
+  /* v8.3: 직업별 원소 — 불·번개·신성·어둠·물리 타격 스파크와 연출을 결정 */
+  function jobElement(node) {
+    if (!node) return 'physical';
+    if (node.special === 'jecheon') return 'fire';
+    if (node.special === 'okhwang') return 'lightning';
+    const line = node.lineId || node.id;
+    if (line === 'mage' || line === 'cannon') return 'fire';
+    if (line === 'summoner') return 'lightning';
+    if (line === 'healer' || line === 'bard') return 'holy';
+    if (line === 'assassin') return 'shadow';
+    return 'physical';
+  }
+  const ELEM_COLORS = { fire: '#ff8a2a', lightning: '#7fe8ff', holy: '#ffe27a', shadow: '#b06bff', physical: '#ffe066' };
   function applyHit(target, amount, crit, opts, sk) {
+    opts = opts || {};
     if (target.k === 'dummy') { hitDummy(target.t, amount, crit, opts, sk); return; }
     const e = target.t;
     if (e.deadT > 0 || e.hp <= 0) return;
     amount = Math.max(1, Math.round(amount));
-    e.hp -= amount; e.hitFlash = 0.14; e.hpShowT = 3;
+    e.hp -= amount; e.hitFlash = 0.14; e.hpShowT = 3; e.hitKick = 1; // v8.3: 피격 플래시 + 움찔 스쿼시
+    const elem = (sk && sk.elem) || opts.elem || jobElement(G.H && G.H.node);
+    const dirH = opts.dir !== undefined ? opts.dir : Math.atan2(e.y - G.player.y, e.x - G.player.x);
+    if (e.def.tier === 'normal' && !e.def.pvp && !e.def.pvpRemote) {
+      const kp = crit ? 210 : 130;
+      e.knockT = Math.max(e.knockT || 0, 0.085); e.knockVx = Math.cos(dirH) * kp; e.knockVy = Math.sin(dirH) * kp;
+    } else if (e.def.tier === 'elite' && !e.def.pvp) {
+      e.knockT = Math.max(e.knockT || 0, 0.05); e.knockVx = Math.cos(dirH) * 55; e.knockVy = Math.sin(dirH) * 55;
+    }
     if (crit) { G.hitStop = Math.max(G.hitStop, 0.04); shake(5); addEffect({ kind: 'critBurst', x: e.x, y: e.y - 44 * e.def.scale, color: (opts && opts.fxColor) || (sk && sk.color) || '#ffe066', dur: 0.36, seed: Math.random() * 6 }); }
     else { if (Math.random() < 0.4) shake(1.6); if (sk && (sk.mult || 0) >= 2.5) G.hitStop = Math.max(G.hitStop, 0.02); }
     G.acc.stats.totalDmg += amount;
     tutorialEvent('hit', 1);
     const top = e.y - 78 * e.def.scale - (e.def.tier === 'boss' ? 40 : 0);
     damagePopupAt(e.x, top, amount, crit, opts);
-    addEffect({ kind: 'spark', x: e.x + rand(-14, 14), y: e.y - 42 * e.def.scale + rand(-12, 12), color: crit ? '#ffe066' : (opts && opts.fxColor) || (sk && sk.color) || '#fff', radius: crit ? 52 : 38, dur: 0.22, seed: Math.random() * 6 });
+    addEffect({ kind: 'spark', elem: elem, x: e.x + rand(-14, 14), y: e.y - 42 * e.def.scale + rand(-12, 12), color: crit ? '#ffe066' : (opts && opts.fxColor) || (sk && sk.color) || ELEM_COLORS[elem] || '#fff', radius: crit ? 54 : 40, dur: 0.24, seed: Math.random() * 6 });
+    G.lastSparkElem = elem; G.sparkCount = (G.sparkCount || 0) + 1;
+    if (G.settings.fx > 0.05 && (crit || Math.random() < 0.3)) burst(e.x, e.y - 40 * e.def.scale, ELEM_COLORS[elem] || '#ffe066', crit ? 8 : 4, 190, 6, elem === 'physical');
     playHit(crit);
     if (sk) {
       if (sk.knock && e.def.tier === 'normal') { e.stunT = Math.max(e.stunT, 0.45); e.knockT = 0.16; e.knockVx = Math.cos(opts.dir) * sk.knock * 2.2; e.knockVy = Math.sin(opts.dir) * sk.knock * 2.2; }
@@ -1189,7 +1215,9 @@
     if (crit) { G.hitStop = Math.max(G.hitStop, 0.028); addEffect({ kind: 'critBurst', x: d.x, y: d.y - 112, color: (sk && sk.color) || '#ffe066', dur: 0.34, seed: Math.random() * 6 }); }
     if (d.hp <= 0) { d.hp = d.maxHp; burst(d.x, d.y - 110, '#ffe066', 16, 240, 7); popup(d.x, d.y - 220, '으앙!', '#ffd0d8', 24, false, null); }
     popup(d.x + rand(-46, 46), d.y - 130 + rand(-26, 10), fmtNum(amount), '#fff36b', crit ? 46 : 32, crit, crit ? 'CRITICAL!' : null, { drift: rand(-26, 26), rise: rand(74, 100) });
-    addEffect({ kind: 'spark', x: d.x + rand(-18, 18), y: d.y - 110 + rand(-20, 16), color: crit ? '#ffe066' : (sk && sk.color) || '#fff', radius: crit ? 54 : 38, dur: 0.22, seed: Math.random() * 6 });
+    const dElem = jobElement(G.H && G.H.node);
+    addEffect({ kind: 'spark', elem: dElem, x: d.x + rand(-18, 18), y: d.y - 110 + rand(-20, 16), color: crit ? '#ffe066' : (sk && sk.color) || ELEM_COLORS[dElem] || '#fff', radius: crit ? 56 : 40, dur: 0.24, seed: Math.random() * 6 });
+    G.lastSparkElem = dElem; G.sparkCount = (G.sparkCount || 0) + 1;
     acc.stats.totalDmg += amount; playHit(crit); questAdd('dummy', amount); tutorialEvent('hit', 1);
   }
   function currentDps() {
@@ -1246,11 +1274,9 @@
     e.hp = 0; e.deadT = 0.5; e.state = 'dead';
     const gold = Math.round(monsterGold(def, e.level) * (1 + sv.buffs.gold));
     const exp = Math.round(monsterExp(def, e.level) * (1 + sv.buffs.exp));
-    acc.gold += gold;
-    popup(e.x + rand(-16, 16), e.y - 40, '+' + fmtNum(gold) + ' G', '#ffd24a', 24, false, null, { rise: 56, dur: 1.0 });
     addExp(exp);
     if (tier !== 'normal') popup(e.x, e.y - 100, 'EXP +' + fmtNum(exp), '#8fe0ff', 22, false, null, { rise: 60, dur: 1.05 });
-    if (Math.random() < 0.15) { acc.inv.potions.hp1 = (acc.inv.potions.hp1 || 0) + 1; popup(e.x, e.y - 126, '초롱 HP 물약 +1', '#9fffb0', 19, false, null, { rise: 84, dur: 1.4, item: true }); }
+    spawnLoot(e.x, e.y, gold, tier, def); // v8.3: 골드·물약은 바닥에 떨어져 자석처럼 빨려와 수집된다
     acc.stats.kills++; if (tier === 'elite') acc.stats.elite++; if (tier === 'boss') acc.stats.boss++;
     questAdd(tier === 'normal' ? 'killNormal' : tier === 'elite' ? 'killElite' : 'killBoss', 1);
     if (def.finalBoss) questAdd('killFinalBoss', 1);
@@ -1264,6 +1290,52 @@
     } else if (tier === 'elite') { SFX.boom(); toast('💥 엘리트 <b>' + def.name + '</b> 처치! +' + fmtNum(gold) + ' G', 'gold', 2000); }
     e.respawnT = tier === 'boss' ? 8 : tier === 'elite' ? 7 : 5;
     saveAcc();
+  }
+
+  /* ======================================================= v8.3: 드롭 루팅 자석
+     몬스터가 떨군 골드·물약이 바닥에 튀어나와 잠시 후 플레이어에게 자석처럼 빨려오며 반짝이는 궤적을 남긴다. */
+  function spawnLoot(x, y, gold, tier, def) {
+    const n = tier === 'boss' ? 8 : tier === 'elite' ? 4 : (Math.random() < 0.5 ? 1 : 2);
+    const part = Math.floor(gold / n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(90, 250);
+      const val = i === n - 1 ? gold - part * (n - 1) : part;
+      G.loot.push({ kind: 'gold', x: x, y: y - 30, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 130, z: 0, vz: rand(150, 260), t: 0, value: Math.max(0, val), homing: false, spin: Math.random() * 6 });
+    }
+    if (Math.random() < 0.15) G.loot.push({ kind: 'potion', x: x + rand(-14, 14), y: y - 20, vx: rand(-80, 80), vy: rand(-110, -30), z: 0, vz: rand(150, 220), t: 0, value: 1, homing: false, spin: Math.random() * 6 });
+    if (G.loot.length > 140) G.loot.splice(0, G.loot.length - 140);
+  }
+  function updateLoot(dt) {
+    const p = G.player; const acc = G.acc; if (!p || !acc) return;
+    for (let i = G.loot.length - 1; i >= 0; i--) {
+      const L = G.loot[i]; L.t += dt; L.spin += dt * 9;
+      if (L.t < 0.32) {
+        L.x += L.vx * dt; L.y += L.vy * dt; L.vx *= Math.pow(0.02, dt); L.vy *= Math.pow(0.02, dt);
+        L.z += L.vz * dt; L.vz -= 620 * dt; if (L.z < 0) { L.z = 0; L.vz = Math.abs(L.vz) * 0.32; if (L.vz < 30) L.vz = 0; }
+      } else {
+        const tx = p.x, ty = p.y - 36; const dx = tx - L.x, dy = ty - L.y; const d = Math.hypot(dx, dy) || 1;
+        L.homing = true;
+        const sp = Math.min(1700, 300 + (L.t - 0.32) * 1900);
+        L.x += (dx / d) * sp * dt; L.y += (dy / d) * sp * dt;
+        if (L.z > 0) L.z = Math.max(0, L.z - 300 * dt);
+        if (G.settings.fx > 0.05 && Math.random() < 0.75) {
+          G.particles.push({ x: L.x + rand(-4, 4), y: L.y - L.z - rand(0, 8), vx: rand(-22, 22), vy: rand(-34, 8), life: 0.28, maxLife: 0.28, size: L.kind === 'gold' ? 4 : 5, color: L.kind === 'gold' ? '#ffe066' : '#9fffb0', gravity: -40, square: false });
+        }
+        if (d < 34) {
+          if (L.kind === 'gold') {
+            if (L.value > 0) { acc.gold += L.value; G.goldBuf = (G.goldBuf || 0) + L.value; G.goldBufT = 0.22; }
+          } else {
+            acc.inv.potions.hp1 = (acc.inv.potions.hp1 || 0) + 1;
+            popup(p.x + rand(-10, 10), p.y - 138, '초롱 HP 물약 +1', '#9fffb0', 19, false, null, { rise: 70, dur: 1.3, item: true });
+          }
+          addEffect({ kind: 'spark', x: p.x, y: p.y - 52, color: L.kind === 'gold' ? '#ffe066' : '#9fffb0', radius: 26, dur: 0.2, seed: Math.random() * 6 });
+          G.loot.splice(i, 1); G.lootSaveT = 1.0;
+        } else if (L.t > 14) {
+          if (L.kind === 'gold') acc.gold += L.value; else acc.inv.potions.hp1 = (acc.inv.potions.hp1 || 0) + 1;
+          G.loot.splice(i, 1);
+        }
+      }
+    }
   }
 
   /* ------------------------------------------------------------- PVP */
@@ -2292,6 +2364,7 @@
         e.respawnT -= dt; if (e.respawnT <= 0) respawnEnemy(e); continue;
       }
       e.animT += dt; if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.hitKick > 0) e.hitKick = Math.max(0, e.hitKick - dt * 6);
       if (e.knockT > 0) { e.knockT -= dt; e.x = clamp(e.x + e.knockVx * dt, 60, zone.w - 60); e.y = clamp(e.y + e.knockVy * dt, 80, zone.h - 60); }
       if (e.stunT > 0) { e.stunT -= dt; if (e.stunT <= 0 && e.state === 'stunned') e.state = 'chase'; else if (e.stunT > 0 && def.tier !== 'boss' && !def.pvp) { if (e.state !== 'windup' && e.state !== 'recover') e.state = 'stunned'; } }
       const dx = p.x - e.x, dy = p.y - e.y; const d = Math.hypot(dx, dy);
@@ -2722,7 +2795,7 @@
     G.nearNpc = null; let bestD = 146;
     (zone.npcs || []).forEach(function (n) { const d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bestD) { bestD = d; G.nearNpc = n; } });
     updateContextButton();
-    updateEnemies(dt); updateOrbs(dt); updateRings(dt); updateShots(dt);
+    updateEnemies(dt); updateOrbs(dt); updateRings(dt); updateShots(dt); updateLoot(dt);
     if (zone.kind === 'safe') {
       acc.hp = Math.min(H.hpMax, acc.hp + H.hpMax * 0.12 * dt);
       acc.mp = Math.min(H.mpMax, acc.mp + H.mpMax * 0.10 * dt);
@@ -2730,6 +2803,18 @@
       acc.mp = Math.min(H.mpMax, acc.mp + H.mpMax * 0.025 * dt);
       if (now - G.lastHurt > 5) acc.hp = Math.min(H.hpMax, acc.hp + H.hpMax * 0.012 * dt);
     }
+    // v8.3: 자동 물약 — HP 35% 이하 시 보유 HP 물약을 자동으로 사용 (설정·HUD 토글)
+    if (G.settings.autoPotion && !G.dead && G.zoneKind !== 'safe' && acc.hp > 0 && acc.hp <= H.hpMax * 0.35 && p.potionCd <= 0) {
+      let apId = acc.quickPotion;
+      if (!apId || !(acc.inv.potions[apId] > 0) || POTION_BY_ID[apId].kind !== 'hp') apId = ['hp1', 'hp2'].find(function (k) { return (acc.inv.potions[k] || 0) > 0; });
+      if (apId) {
+        usePotion(apId); p.potionCd = Math.max(p.potionCd, 0.9);
+        G.autoPotCount = (G.autoPotCount || 0) + 1; G.lastAutoPotion = G.time;
+        if (!G.autoPotToastT || now - G.autoPotToastT > 8) { G.autoPotToastT = now; toast('🧪 <b>자동 물약</b> 발동! HP 35% 이하 → ' + POTION_BY_ID[apId].name + ' 사용', 'good', 1600); }
+      }
+    }
+    if (G.lootSaveT > 0) { G.lootSaveT -= dt; if (G.lootSaveT <= 0) saveAcc(); }
+    if (G.goldBufT > 0) { G.goldBufT -= dt; if (G.goldBufT <= 0 && G.goldBuf > 0) { popup(p.x + rand(-16, 16), p.y - 128, '+' + fmtNum(G.goldBuf) + ' G', '#ffd24a', 24, false, null, { rise: 48, dur: 0.8 }); G.goldBuf = 0; } }
     G.saveT -= dt; if (G.saveT <= 0) { G.saveT = 5; saveAcc(); }
     // v8: 20초 자동 저장 (localStorage + Firebase)
     G.autoSaveT -= dt;
@@ -2760,15 +2845,15 @@
         if (w > 0) focusY = (p.y * (1 - w) + b.y * w) - (G.zoneKind === 'final' ? 170 * w : G.zoneKind === 'boss' ? 140 * w : 0);
       }
     }
-    const ringFx = G.rings.map(function (r) { const pr = clamp((r.r - 24) / Math.max(1, r.maxR - 24), 0, 1); return { kind: 'ringShock', x: r.x, y: r.y, r: r.r, maxR: r.maxR, color: r.color, width: r.width, t: pr, dur: 1 }; });
+    const ringFx = G.rings.length ? G.rings.map(function (r) { const pr = clamp((r.r - 24) / Math.max(1, r.maxR - 24), 0, 1); return { kind: 'ringShock', x: r.x, y: r.y, r: r.r, maxR: r.maxR, color: r.color, width: r.width, t: pr, dur: 1 }; }) : [];
     const view = {
       t: G.time, zone: G.zone, focusY: focusY,
-      player: { x: p.x, y: p.y, dir: p.dir, moving: p.moving, node: node, stage: node.stage, jechon: node.jechon, attackAnim: p.attackAnim, attackDur: p.attackDur, hurtT: p.hurtT, invulnT: p.invulnT, shield: p.shield, name: acc.name, caracal: !!H.caracal, doge: !!H.doge, facing: p.facing },
+      player: { x: p.x, y: p.y, dir: p.dir, moving: p.moving, node: node, stage: node.stage, jechon: node.jechon, attackAnim: p.attackAnim, attackDur: p.attackDur, comboIdx: p.comboIdx, hurtT: p.hurtT, invulnT: p.invulnT, shield: p.shield, name: acc.name, caracal: !!H.caracal, doge: !!H.doge, facing: p.facing },
       pet: G.pet.def ? { def: G.pet.def, x: G.pet.x, y: G.pet.y, dir: G.pet.dir } : null,
       enemies: G.enemies, dummies: G.dummies, adventurers: Online.adventurers(),
       activePortal: G.activePortal, npcMarkers: computeNpcMarkers(),
-      effects: G.effects.concat(ringFx), popups: G.popups, particles: G.particles, decals: G.decals,
-      orbs: G.orbs.concat(G.shots.map(function (s) { return { x: s.x, y: s.y, r: s.r, color: s.color }; })),
+      effects: ringFx.length ? G.effects.concat(ringFx) : G.effects, popups: G.popups, particles: G.particles, decals: G.decals, loot: G.loot,
+      orbs: G.shots.length ? G.orbs.concat(G.shots.map(function (s) { return { x: s.x, y: s.y, r: s.r, color: s.color }; })) : G.orbs,
       dummyStats: { total: G.dummyTotal, dps: currentDps(), best: Math.max(G.dummyBest, acc.stats.bestDps || 0) },
       cam: G.cam, shake: G.shake, flash: G.flash, dead: G.dead,
     };
@@ -3350,6 +3435,34 @@
     return parts.join(' · ');
   }
   function accEmoji(a) { return ({ ring: '💍', necklace: '📿', earring: '💎', charm: '🧿', bracelet: '🔮', special: '🐱' })[a.slot] || '💠'; }
+  /* v8.3: 장비 스탯 비교 — 같은 슬롯의 현재 장착 장비와 비교해 실제 능력치 변화량(+/-)을 계산 */
+  function heroPreviewEquip(slot, id) {
+    const acc = G.acc; if (!acc) return null;
+    const prev = acc.equipped[slot]; const hp0 = acc.hp, mp0 = acc.mp;
+    acc.equipped[slot] = id;
+    const nh = computeHero();
+    acc.equipped[slot] = prev; acc.hp = hp0; acc.mp = mp0; computeHero();
+    return nh;
+  }
+  function statDeltaHtml(a) {
+    const acc = G.acc; const cur = G.H; if (!acc || !cur) return '';
+    if (acc.equipped[a.slot] === a.id) return '<div class="it-delta"><span class="eq-now">✓ 현재 장착 중</span></div>';
+    const nh = heroPreviewEquip(a.slot, a.id); if (!nh) return '';
+    const parts = [];
+    const add = function (label, d, fmt) {
+      if (Math.abs(d) < 1e-6) return;
+      const up = d > 0;
+      parts.push('<span class="' + (up ? 'up' : 'down') + '">' + (up ? '▲ ' : '▼ ') + label + ' ' + (up ? '+' : '-') + fmt(Math.abs(d)) + '</span>');
+    };
+    add('공격력', nh.atk - cur.atk, function (v) { return fmtBig(v); });
+    add('최대HP', nh.hpMax - cur.hpMax, function (v) { return fmtBig(v); });
+    add('치명타', nh.crit - cur.crit, function (v) { return (Math.round(v * 10) / 10) + '%'; });
+    add('방어력', nh.def - cur.def, function (v) { return fmtNum(Math.round(v)); });
+    add('이동속도', (nh.spd - cur.spd) * 100, function (v) { return Math.round(v) + '%'; });
+    add('MP', nh.mpMax - cur.mpMax, function (v) { return fmtBig(v); });
+    if (!parts.length) return '<div class="it-delta"><span class="eq-now">현재 장착과 동일한 효과</span></div>';
+    return '<div class="it-delta">' + parts.join('') + '</div>';
+  }
   function accIconHtml(a) {
     if (a.img) return '<div class="it-icon caracal-icon"><img src="' + a.img + '?v=6" alt="' + a.name + '"></div>';
     return '<div class="it-icon" style="background:' + a.color + '">' + accEmoji(a) + '</div>';
@@ -3369,7 +3482,7 @@
     } else {
       $('accList').innerHTML = acc.inv.accessories.map(function (id) {
         const a = ACC_BY_ID[id]; const equipped = acc.equipped[a.slot] === id;
-        return '<div class="item-row owned">' + accIconHtml(a) + '<div class="it-main"><div class="it-name">' + a.name + ' <span class="it-tag">' + a.slotName + '</span></div><div class="it-bonus">' + bonusText(a.bonus) + '</div><div class="it-desc">' + a.desc + '</div></div>' +
+        return '<div class="item-row owned">' + accIconHtml(a) + '<div class="it-main"><div class="it-name">' + a.name + ' <span class="it-tag">' + a.slotName + '</span></div><div class="it-bonus">' + bonusText(a.bonus) + '</div>' + statDeltaHtml(a) + '<div class="it-desc">' + a.desc + '</div></div>' +
           '<div class="it-side"><button type="button" class="it-btn ' + (equipped ? 'gray' : 'blue') + '" data-acc="' + id + '">' + (equipped ? '장착 중 ✓' : '장착') + '</button></div></div>';
       }).join('');
       Array.prototype.forEach.call($('accList').querySelectorAll('[data-acc]'), function (b) {
@@ -3514,7 +3627,7 @@
         let side;
         if (owned) side = '<span class="it-price">보유 중</span><button type="button" class="it-btn ' + (eq ? 'gray' : 'blue') + '" data-buy-acc="' + a.id + '">' + (eq ? '장착 중 ✓' : '장착하기') + '</button>';
         else side = '<span class="it-price">🪙 ' + fmtNum(a.price) + '</span><button type="button" class="it-btn gold" data-buy-acc="' + a.id + '"' + (afford ? '' : ' disabled') + '>' + (afford ? '구매' : '골드 부족') + '</button>';
-        return '<div class="item-row' + (owned ? ' owned' : '') + '">' + accIconHtml(a) + '<div class="it-main"><div class="it-name">' + a.name + ' <span class="it-tag">' + a.slotName + '</span></div><div class="it-bonus">' + bonusText(a.bonus) + '</div><div class="it-desc">' + a.desc + '</div></div><div class="it-side">' + side + '</div></div>';
+        return '<div class="item-row' + (owned ? ' owned' : '') + '">' + accIconHtml(a) + '<div class="it-main"><div class="it-name">' + a.name + ' <span class="it-tag">' + a.slotName + '</span></div><div class="it-bonus">' + bonusText(a.bonus) + '</div>' + statDeltaHtml(a) + '<div class="it-desc">' + a.desc + '</div></div><div class="it-side">' + side + '</div></div>';
       }).join('');
       Array.prototype.forEach.call(list.querySelectorAll('[data-buy-acc]'), function (b) {
         b.addEventListener('click', function () {
@@ -3713,6 +3826,7 @@
     $('setFxLevel').value = Math.round(G.settings.fx * 100); $('setFxVal').textContent = G.settings.fx <= 0.02 ? '꺼짐' : Math.round(G.settings.fx * 100) + '%';
     $('setFx').checked = G.settings.fx > 0.02;
     if ($('setDmgNum')) { $('setDmgNum').checked = G.settings.damageNumbers !== false; $('setDmgNumVal').textContent = G.settings.damageNumbers !== false ? '켜짐' : '꺼짐'; }
+    syncAutoPotUI();
     Array.prototype.forEach.call(document.querySelectorAll('[data-quality]'), function (b) { b.classList.toggle('on', b.dataset.quality === (G.settings.quality || 'high')); });
     const db = $('btnDmg'); if (db) { db.classList.toggle('off', G.settings.damageNumbers === false); db.textContent = G.settings.damageNumbers === false ? '🔇' : '🔢'; }
     updateOrientButtons();
@@ -3722,6 +3836,19 @@
     if (note) note.textContent = curPreset === 'custom' ? '✅ 직접 배치한 커스텀 버튼 위치가 저장되어 있어요. (프리셋 선택 또는 초기화 가능)' : '프리셋을 고르거나 \'드래그로 직접 배치\'를 눌러 조이스틱·공격·스킬 버튼을 원하는 위치에 옮길 수 있어요. (자동 저장)';
   }
   function openSettings() { if (G.dead) return; SFX.click(); closeDialogue(); renderSettings(); openModal('modalSettings'); }
+  /* v8.3: 자동 물약 토글 UI 동기화 (HUD 칩 + 설정 스위치) */
+  function syncAutoPotUI() {
+    const on = !!G.settings.autoPotion;
+    const b = $('btnAutoPot'); if (b) b.classList.toggle('on', on);
+    const st = $('autoPotState'); if (st) st.textContent = on ? 'ON' : 'OFF';
+    const sw = $('setAutoPot'); if (sw) sw.checked = on;
+    const sv = $('setAutoPotVal'); if (sv) sv.textContent = on ? '켜짐' : '꺼짐';
+  }
+  function toggleAutoPotion(force) {
+    G.settings.autoPotion = force !== undefined ? !!force : !G.settings.autoPotion;
+    saveSettings(); syncAutoPotUI(); SFX.click();
+    toast(G.settings.autoPotion ? '🧪 <b>자동 물약 켜짐</b> — HP 35% 이하가 되면 HP 물약을 자동으로 사용합니다' : '🧪 자동 물약 꺼짐', G.settings.autoPotion ? 'good' : '', 1700);
+  }
 
   /* =========================================== v5: 버튼 배치 편집 모드 */
   function setLayoutPreset(preset) {
@@ -3942,7 +4069,7 @@
   $('setSfx').addEventListener('change', function () { SFX.click(); });
   $('setFxLevel').addEventListener('input', function () { G.settings.fx = +$('setFxLevel').value / 100; $('setFx').checked = G.settings.fx > 0.02; $('setFxVal').textContent = G.settings.fx <= 0.02 ? '꺼짐' : Math.round(G.settings.fx * 100) + '%'; applyAudioSettings(); saveSettings(); });
   $('setFx').addEventListener('change', function () { G.settings.fx = $('setFx').checked ? (Math.max(0.5, +$('setFxLevel').value / 100 || 1)) : 0; $('setFxLevel').value = Math.round(G.settings.fx * 100); $('setFxVal').textContent = G.settings.fx <= 0.02 ? '꺼짐' : Math.round(G.settings.fx * 100) + '%'; applyAudioSettings(); saveSettings(); });
-  Array.prototype.forEach.call(document.querySelectorAll('[data-orient]'), function (b) {
+  Array.prototype.forEach.call(document.querySelectorAll('button[data-orient]'), function (b) {
     b.addEventListener('click', function () { SFX.click(); setOrientation(b.dataset.orient); });
   });
   $('btnPvpEnter').addEventListener('click', function () { SFX.click(); startPvpQueue(); });
@@ -3959,6 +4086,14 @@
     G.settings.damageNumbers = $('setDmgNum').checked; saveSettings(); renderSettings(); SFX.click();
     toast(G.settings.damageNumbers ? '🔢 데미지 숫자 표시 <b>켜짐</b>' : '🔕 데미지 숫자 표시 <b>꺼짐</b>', 'good', 1500);
   });
+  if ($('btnAutoPot')) $('btnAutoPot').addEventListener('click', function () { toggleAutoPotion(); });
+  if ($('setAutoPot')) $('setAutoPot').addEventListener('change', function () { toggleAutoPotion($('setAutoPot').checked); });
+  (function () {
+    /* v8.3: 모바일에서 스위치를 직접 탭해도 확실히 토글되도록 슬라이더 클릭을 직접 처리 */
+    const sl = document.querySelector('#setAutoPot + .slider');
+    if (sl) sl.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); toggleAutoPotion(!G.settings.autoPotion); });
+  })();
+  syncAutoPotUI();
   Array.prototype.forEach.call(document.querySelectorAll('[data-quality]'), function (b) {
     b.addEventListener('click', function () {
       const q = b.dataset.quality; if (['high', 'medium', 'low'].indexOf(q) < 0) return;
@@ -4304,14 +4439,15 @@
         dummy: { total: G.dummyTotal, dps: Math.round(currentDps()), best: Math.round(G.dummyBest) },
         fx: G.effects.length, popups: G.popups.length, dead: G.dead,
         enemiesAlive: G.enemies.filter(function (e) { return e.hp > 0; }).length,
-        enemyList: G.enemies.map(function (e) { return { name: e.def.name, tier: e.def.tier, state: e.state, level: e.level, hp: Math.round(e.hp), maxHp: e.maxHp, x: Math.round(e.x), y: Math.round(e.y) }; }),
+        enemyList: G.enemies.map(function (e) { return { name: e.def.name, tier: e.def.tier, state: e.state, level: e.level, hp: Math.round(e.hp), maxHp: e.maxHp, x: Math.round(e.x), y: Math.round(e.y), hitKick: Math.round((e.hitKick || 0) * 100) / 100, knockT: Math.round((e.knockT || 0) * 100) / 100 }; }),
+        telegraphs: (G.effects || []).filter(function (e) { return e.kind === 'telegraphCircle' || e.kind === 'telegraphLine'; }).map(function (e) { return { kind: e.kind, x: Math.round(e.x), y: Math.round(e.y), radius: Math.round(e.radius || e.width || 0), len: Math.round(e.length || 0), t: Math.round(e.t * 100) / 100, dur: Math.round(e.dur * 100) / 100 }; }),
         shots: G.shots.length, rings: G.rings.length, orbs: G.orbs.length,
         pvp: pv, pvpState: G.pvpState,
         settings: G.settings, orient: document.body.dataset.orient, orientSetting: G.settings.orientation,
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '8.2.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '8.3.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
         nearPortal: G.nearPortal ? { id: G.nearPortal.id, to: G.nearPortal.to, label: G.nearPortal.label, lock: zoneLockReason(G.nearPortal.to) } : null,
         portalPrompt: (function () { const el = document.getElementById('portalPrompt'); return el && !el.classList.contains('hidden') ? { hidden: false, label: document.getElementById('ppLabel').textContent, sub: document.getElementById('ppSub').textContent, left: el.style.left, top: el.style.top } : null; })(),
         questAvailable: (G.acc ? questAvailable().map(function (q) { return q.id; }) : []),
@@ -4338,6 +4474,9 @@
         expBuff: G.acc && G.acc.expBuff ? { v: G.acc.expBuff.v, until: G.acc.expBuff.until, active: Date.now() < G.acc.expBuff.until } : null,
         adminDmgMult: G.acc ? (G.acc.adminDmgMult || 1) : 1, adminHpMult: G.acc ? (G.acc.adminHpMult || 1) : 1,
         giftsApplied: (G.giftsApplied || []).slice(-12), decals: G.decals ? G.decals.length : 0, hitStop: G.hitStop || 0,
+        loot: (G.loot || []).length, lootItems: (G.loot || []).slice(0, 8).map(function (L) { return { kind: L.kind, x: Math.round(L.x), y: Math.round(L.y), value: L.value, homing: !!L.homing, t: Math.round(L.t * 100) / 100 }; }),
+        autoPotion: !!G.settings.autoPotion, autoPotCount: G.autoPotCount || 0, lastAutoPotion: G.lastAutoPotion || 0,
+        lastSparkElem: G.lastSparkElem || null, sparkCount: G.sparkCount || 0, goldBuf: G.goldBuf || 0,
         bodyClasses: document.body.className,
         localViewport: getLocalViewport(),
         controlsLocal: (function () { const out = {}; CTRL_KEYS.forEach(function (k) { const el = $(CTRL_DEFS[k].sel.slice(1)); if (!el) return; out[k] = { left: el.offsetLeft, top: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; }); return out; })(),
@@ -4349,7 +4488,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '8.2.0',
+    version: '8.3.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
