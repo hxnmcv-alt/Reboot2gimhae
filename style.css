@@ -1660,3 +1660,118 @@ body.landscape-ui.compact-h #modalAdmin .admin-body { max-height: 72%; }
 #modalAdmin .admin-player-list { max-height: 260px; }
 #modalAdmin .admin-body { overflow-y: auto !important; overflow-x: auto !important; max-height: min(80vh, calc(var(--lvh, 100vh) * 0.84)); }
 body.rot-landscape #modalAdmin .admin-body { max-height: calc(var(--lvh, 100vh) * 0.76) !important; }
+
+/* ======================================================================
+   v8.3 — 모바일 터치 UX 대개편 · 모달 스크롤 픽스 · HUD/토스트/입장 버튼 정리
+   ====================================================================== */
+
+/* 1) 모달 내부 래퍼의 overscroll-behavior: contain 이 부모 .panel 스크롤을 막던 문제 수정 */
+.modal .modal-scroll, .modal .char-body, .modal .bag-body, .modal .set-body, .modal .map-body,
+.modal .pvp-head, .modal .adv-cards, .modal .quest-list, .modal .pet-grid, .modal .egg-odds,
+.modal .item-list, .modal #shopList, .modal #petGrid, .modal #advCards, .modal #questList,
+.modal #pvpRankList, .modal .rank-list, .modal .help-list, .modal .help-tips,
+.modal #serverCards, .modal #serverModalCards, .modal .create-left, .modal .create-right,
+.modal .form-body, .modal .equip-slots, .modal .acc-list, .modal .potion-list,
+.modal .stat-grid, .modal #spRows, .modal .layout-presets, .modal .orient-row, .modal .quality-row, .modal .sp-head {
+  overscroll-behavior: auto !important;
+}
+.modal .panel { overscroll-behavior: contain !important; -webkit-overflow-scrolling: touch !important; scrollbar-width: thin; }
+.modal { -webkit-overflow-scrolling: touch; }
+
+/* 2) 터치 기기: 키보드 단축키 배지 숨김 (Space/Q/W/E/D/1) */
+@media (pointer: coarse) {
+  .abtn .key { display: none !important; }
+  #desktopHint { display: none !important; }
+}
+.abtn.skill .lb { white-space: nowrap !important; max-width: 58px; font-size: 9px !important; overflow: hidden; text-overflow: ellipsis; position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%); }
+.abtn.skill .ic { font-size: 23px; margin-top: -8px; }
+.abtn.big.atk .lb { font-size: 15px; }
+
+/* 3) 세로 모바일(<=760px) HUD · 토스트 · 튜토리얼 · 입장 프롬프트 */
+@media (max-width: 760px) and (min-height: 601px) {
+  #toastWrap { top: 250px !important; max-width: 94%; pointer-events: none; }
+  #giftBanner { top: 250px !important; }
+  body.gift-on #toastWrap { top: 328px !important; }
+  #hudLeft { width: min(158px, 41vw); }
+  #hudRight .hud-menu-grid { grid-template-columns: repeat(4, 42px); gap: 4px; }
+  .menu-btn { font-size: 8px; min-height: 34px; }
+  .menu-btn .mi { font-size: 13px; }
+  .menu-btn.round { width: 34px; height: 27px; }
+  .menu-btn.round.wide { width: 54px; }
+  .hud-quick-row { gap: 4px; }
+  #tutorialBox { bottom: 226px; }
+  .abtn.ctx { left: auto !important; right: 12px !important; bottom: 186px !important; transform: none !important; }
+  .abtn.ctx:active { transform: translateY(2px) !important; }
+  #portalPrompt.pinned {
+    position: absolute; top: auto !important; left: 50% !important; right: auto !important;
+    bottom: 366px !important; transform: translateX(-50%) !important;
+    max-width: 92%; white-space: nowrap; padding: 8px 16px 8px 12px;
+  }
+  #portalPrompt.pinned .pp-txt b { font-size: 14px; }
+  #portalPrompt.pinned .pp-txt small { font-size: 11px; }
+  #bossBar { width: 46vw; }
+  #pvpExitBtn { bottom: 300px; }
+}
+
+/* 4) 타이틀 배지 줄바꿈 방지 (좁은 세로 화면) */
+@media (max-width: 480px) {
+  .title-badge { white-space: nowrap; max-width: 94vw; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; padding: 4px 11px; letter-spacing: -0.3px; }
+}
+
+/* 5) 설정 모달 '이펙트 강도' 오른쪽 설명이 세로로 찌그러지던 문제 */
+.set-row > span.muted { flex: 0 1 auto; min-width: 0; white-space: nowrap; font-size: 10.5px; }
+@media (max-width: 520px) {
+  .set-row { flex-wrap: wrap; row-gap: 4px; }
+  .set-row > span.muted { flex-basis: 100%; text-align: right; white-space: normal; margin-top: -3px; font-size: 10px; line-height: 1.25; }
+  .set-row input[type=range] { min-width: 110px; }
+  .pet-modal-price, .egg-odd .muted { color: #8a6a3a !important; }
+  .modal .panel-head h2 { font-size: 16px; }
+  #mapTitle { font-size: 14.5px !important; line-height: 1.25; }
+}
+
+/* 6) 가로(compact-h) UI 보정: 생성 화면 컴팩트 · 입장 프롬프트 */
+body.landscape-ui.compact-h #portalPrompt { max-width: 46%; }
+body.landscape-ui.compact-h .job-list { grid-template-columns: repeat(6, 1fr) !important; }
+body.landscape-ui.compact-h .job-card canvas { height: 34px; }
+body.landscape-ui.compact-h .job-card .jc-role { display: none; }
+body.landscape-ui.compact-h .preview-stage { height: 74px !important; }
+body.landscape-ui.compact-h .create-right { max-height: 200px; overflow-y: auto !important; overscroll-behavior: auto !important; }
+body.landscape-ui.compact-h .create-right h3 { margin: 3px 0 1px; }
+body.landscape-ui.compact-h #screenCreate .panel-foot,
+body.landscape-ui.compact-h #screenServer .panel-foot { padding: 6px 12px; }
+body.landscape-ui.compact-h .big-btn { padding: 8px 14px; font-size: 13px; }
+body.landscape-ui.compact-h .egg-odd .muted { color: #8a6a3a !important; }
+/* 회전 가로(rot-landscape)에서도 생성 화면은 컴팩트 그리드 */
+body.rot-landscape .job-list { grid-template-columns: repeat(6, 1fr) !important; }
+body.rot-landscape .job-card canvas { height: 34px; }
+body.rot-landscape .job-card .jc-role { display: none; }
+body.rot-landscape .preview-stage { height: 74px !important; }
+body.rot-landscape .create-right { max-height: 200px; overflow-y: auto !important; overscroll-behavior: auto !important; }
+
+/* 7) 세로 모바일 토스트 위치 재조정 — 버프 칩/보스바와 겹치지 않게 */
+@media (max-width: 760px) and (min-height: 601px) {
+  #toastWrap { top: 300px !important; }
+  #giftBanner { top: 300px !important; }
+  body.gift-on #toastWrap { top: 378px !important; }
+  #bossBar { top: 300px !important; width: 92vw !important; }
+  #bossBar:not(.hidden) ~ #toastWrap { top: 378px !important; }
+  #bossBar:not(.hidden) ~ #giftBanner { top: 378px !important; }
+  #arenaHud { top: 262px !important; }
+}
+/* 8) 관리자 패널 입력창 위에서도 세로 스와이프로 스크롤되게 */
+#modalAdmin .admin-body input, #modalAdmin .admin-body select, #modalAdmin .admin-body textarea { touch-action: pan-y !important; }
+/* 9) 가로/회전 가로 생성 화면: 미리보기 캔버스가 flex로 찌그러지지 않게 */
+body.landscape-ui.compact-h .create-right > *, body.rot-landscape .create-right > * { flex: 0 0 auto; }
+
+/* 10) PVP 아레나 HUD · 나가기 버튼 위치 정리 (데스크톱/가로/세로 공통) */
+.pvp-exit-btn { top: 162px; }
+body.landscape-ui.compact-h .pvp-exit-btn { top: 84px; }
+@media (max-width: 760px) and (min-height: 601px) {
+  #arenaHud { top: 300px !important; width: max-content !important; max-width: 94vw; white-space: nowrap; }
+  #arenaHud span { white-space: nowrap; word-break: keep-all; }
+  body.pvp-zone #bossBar { top: 342px !important; }
+  body.pvp-zone #toastWrap { top: 420px !important; }
+  body.pvp-zone #giftBanner { top: 420px !important; }
+  body.pvp-zone #pvpExitBtn { top: auto !important; bottom: 300px !important; }
+}
+body.pvp-zone #toastWrap { top: 432px !important; }

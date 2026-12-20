@@ -48,7 +48,26 @@ function seededRand(seed) {
 
 function fmtNum(n) {
   n = Math.round(n);
+  if (!isFinite(n)) return '0';
+  if (Math.abs(n) >= 1e15) return fmtBig(n); // v8.3: 1e15 이상은 지수 표기(e+22) 대신 한국식 단위로
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+/* v8.3: HUD·스탯 칸처럼 좁은 곳에서 긴 숫자가 잘리지 않도록 한국식 단위로 압축 (예: 16,557경) */
+function fmtBig(n) {
+  n = Number(n) || 0;
+  const sign = n < 0 ? '-' : ''; const a = Math.abs(n);
+  if (a < 1e5) return sign + String(Math.round(a)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const units = [[1e28, '양'], [1e24, '자'], [1e20, '해'], [1e16, '경'], [1e12, '조'], [1e8, '억']];
+  for (let i = 0; i < units.length; i++) {
+    if (a >= units[i][0]) {
+      const v = a / units[i][0];
+      let s;
+      if (v >= 100) s = String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      else s = (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
+      return sign + s + units[i][1];
+    }
+  }
+  return sign + fmtNum(a);
 }
 
 function expNeed(level) {
@@ -1155,11 +1174,23 @@ function buildSafeZone(server) {
     flowers.push({ x: fx, y: fy, c: ['#ffd0e0', '#fff5a0', '#ffffff', '#ff9ac0', '#c9b8ff'][Math.floor(rnd() * 5)], s: 0.7 + rnd() * 0.6 });
   }
   const tufts = [];
-  for (let i = 0; i < 820; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
+  for (let i = 0; i < 820; i++) {
+    const tx = rnd() * WORLD_W, ty = rnd() * WORLD_H, ts = 0.7 + rnd() * 0.8, tseed = rnd();
+    if (tx > 1536 && tx < 2864 && ty > 1096 && ty < 2104) continue; // v8.3: 중앙 석재 광장 위에는 풀숲을 그리지 않는다
+    tufts.push({ x: tx, y: ty, s: ts, seed: tseed });
+  }
+  /* v8.3: 수련광장 환경 소품 — 깃발 · 석등 · 안내판 · 벤치 · 나무 상자 · 울타리 */
+  const decor = [];
+  [[1500, 1140, '#ffcf3f', '수련'], [2900, 1140, '#ffcf3f', '광장'], [1500, 2100, '#57d06a', '용기'], [2900, 2100, '#ff8a3c', '도전']].forEach(function (b) { decor.push({ type: 'banner', x: b[0], y: b[1], color: b[2], text: b[3] }); });
+  [[2010, 470], [2390, 470], [1500, 1600], [2900, 1600], [1120, 1050], [1120, 2170], [3280, 1050], [3280, 2170], [2200, 2230], [1750, 2860], [2650, 2860]].forEach(function (p) { decor.push({ type: 'lantern', x: p[0], y: p[1] }); });
+  [{ x: 2370, y: 330, text: '안개 들판', dir: 1 }, { x: 4060, y: 1640, text: '봉황 골목', dir: -1 }, { x: 340, y: 1640, text: '수로왕릉', dir: 1 }, { x: 2360, y: 2890, text: '아레나', dir: 1 }, { x: 960, y: 2840, text: '구산중', dir: -1 }].forEach(function (s) { decor.push({ type: 'sign', x: s.x, y: s.y, text: s.text, dir: s.dir }); });
+  [[1440, 1320], [1440, 1900], [2960, 1320], [2960, 1900]].forEach(function (p) { decor.push({ type: 'bench', x: p[0], y: p[1] }); });
+  [[1010, 1010], [3430, 1010], [1010, 2410], [3430, 2410]].forEach(function (p) { decor.push({ type: 'crate', x: p[0], y: p[1] }); });
+  decor.push({ type: 'fence', x: 1800, y: 2124, w: 170, rot: 0 }, { type: 'fence', x: 2600, y: 2124, w: 170, rot: 0 }, { type: 'fence', x: 1800, y: 1076, w: 170, rot: 0 }, { type: 'fence', x: 2600, y: 1076, w: 170, rot: 0 });
 
   return {
     key: 'safe', kind: 'safe', serverId: server.id, name: z.name, subtitle: z.subtitle, w: WORLD_W, h: WORLD_H, theme: z,
-    obstacles: obstacles, npcs: npcs, portals: portals, dummies: dummies, flowers: flowers, tufts: tufts,
+    obstacles: obstacles, npcs: npcs, portals: portals, dummies: dummies, flowers: flowers, tufts: tufts, decor: decor,
     ponds: [{ x: 1520, y: 2830, rx: 170, ry: 66 }, { x: 2880, y: 2830, rx: 170, ry: 66 }],
     trainingRect: { x: 1560, y: 1120, w: 1280, h: 960 }, playerSpawn: { x: 2200, y: 1600 }, arena: ARENA,
   };
@@ -1218,12 +1249,40 @@ function buildHuntZone(server, kind) {
     const fc = ['#ffd0e0', '#fff5a0', '#ffffff', '#ff9ac0'];
     for (let i = 0; i < 210; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: fc[Math.floor(rnd() * fc.length)], s: 0.7 + rnd() * 0.6 });
   }
+  /* v8.3: 사냥터 환경 소품 — 화로 · 깃발 · 석등 · 안내판 · 그루터기 · 상자 · 울타리 */
+  const decor = [];
+  const isEliteD = kind === 'elite';
+  if (kind === 'boss') {
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; decor.push({ type: 'brazier', x: cx + Math.cos(a) * 820, y: cy + Math.sin(a) * 580 }); }
+    [[cx - 760, 1180, '#a35bff', '수로'], [cx + 760, 1180, '#a35bff', '왕릉'], [cx - 560, WORLD_H - 560, '#ffcf3f', '제단'], [cx + 560, WORLD_H - 560, '#ffcf3f', '입구']].forEach(function (b) { decor.push({ type: 'banner', x: b[0], y: b[1], color: b[2], text: b[3] }); });
+    [[cx - 170, 1400], [cx + 170, 1400], [cx - 170, 2240], [cx + 170, 2240]].forEach(function (p) { decor.push({ type: 'lantern', x: p[0], y: p[1] }); });
+    decor.push({ type: 'sign', x: cx + 130, y: WORLD_H - 250, text: '수로왕릉 제단', dir: 1 });
+    [[cx - 720, 2500], [cx + 720, 2500]].forEach(function (p) { decor.push({ type: 'crate', x: p[0], y: p[1] }); });
+  } else {
+    const dcA = isEliteD ? '#ff8a3c' : '#57d06a', dcB = isEliteD ? '#ffd24a' : '#ffd24a';
+    decor.push({ type: 'sign', x: cx + 130, y: WORLD_H - 250, text: th.name, dir: 1 });
+    decor.push({ type: 'banner', x: cx - 220, y: WORLD_H - 270, color: dcA, text: isEliteD ? '골짜기' : '들판' }, { type: 'banner', x: cx + 280, y: WORLD_H - 270, color: dcB, text: isEliteD ? '도전' : '모험' });
+    for (let i = 0; i < 6; i++) { const t0 = i / 5; const lx = cx + Math.sin(t0 * 5) * 150 + (i % 2 ? 190 : -190); const ly = WORLD_H - 360 - t0 * (WORLD_H - 360 - cy); decor.push({ type: 'lantern', x: lx, y: ly }); }
+    const pool = isEliteD ? ['stump', 'crate', 'brazier', 'fence', 'stump', 'lantern'] : ['stump', 'crate', 'fence', 'lantern', 'stump', 'brazier'];
+    let placedD = 0, triesD = 0;
+    while (placedD < 16 && triesD < 260) {
+      triesD++;
+      const dx0 = 140 + rnd() * (WORLD_W - 280), dy0 = 180 + rnd() * (WORLD_H - 640);
+      if (Math.abs(dx0 - cx) < 250 && dy0 > WORLD_H - 700) continue;
+      if (obstacles.some(function (o) { return Math.hypot(o.x - dx0, o.y - dy0) < 140; })) continue;
+      if (decor.some(function (o) { return Math.hypot(o.x - dx0, o.y - dy0) < 200; })) continue;
+      const tp = pool[placedD % pool.length];
+      if (tp === 'fence') decor.push({ type: 'fence', x: dx0, y: dy0, w: 150, rot: (rnd() - 0.5) * 0.6 });
+      else decor.push({ type: tp, x: dx0, y: dy0 });
+      placedD++;
+    }
+  }
   const tufts = [];
   for (let i = 0; i < 780; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
   return {
     key: kind, kind: kind, serverId: server.id, name: th.name,
     subtitle: kind === 'normal' ? '일반 사냥터' : kind === 'elite' ? '엘리트 사냥터' : '보스 사냥터',
-    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts,
+    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts, decor: decor,
     portals: portals, playerSpawn: playerSpawn, bossSpawn: bossSpawn, spawns: spawns,
     arena: { x: cx, y: cy, rx: 900, ry: 640 },
   };
@@ -1247,10 +1306,15 @@ function buildFinalZone(server) {
     const sc = 0.8 + rnd() * 0.4;
     obstacles.push({ type: 'tree', x: tx, y: ty, r: 32 * sc, scale: sc, seed: Math.floor(rnd() * 1000) });
   }
+  const decor = [];
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + Math.PI / 10; decor.push({ type: 'brazier', x: cx + Math.cos(a) * 1000, y: cy + Math.sin(a) * 720 }); }
+  [[cx - 1060, 760, '#ff3b3b', '결전'], [cx + 1060, 760, '#ff3b3b', '구산'], [cx - 380, WORLD_H - 360, '#ffd24a', '용기'], [cx + 380, WORLD_H - 360, '#ffd24a', '도전']].forEach(function (b) { decor.push({ type: 'banner', x: b[0], y: b[1], color: b[2], text: b[3] }); });
+  [[cx - 430, 1220], [cx + 430, 1220], [cx - 430, 2360], [cx + 430, 2360]].forEach(function (p) { decor.push({ type: 'lantern', x: p[0], y: p[1] }); });
+  decor.push({ type: 'sign', x: cx + 140, y: WORLD_H - 250, text: '김해구산중학교', dir: 1 });
   for (let i = 0; i < 520; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.6 + rnd() * 0.7, seed: rnd() });
   return {
     key: 'final', kind: 'final', serverId: server.id, name: '김해구산중학교', subtitle: '최종 결전지 · 극악 (Lv.80+)',
-    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts,
+    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts, decor: decor,
     portals: [{ id: 'back', x: cx, y: WORLD_H - 140, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
     playerSpawn: { x: cx, y: WORLD_H - 320 }, bossSpawn: { x: cx, y: 1000 }, spawns: [], arena: { x: cx, y: cy, rx: 1100, ry: 800 },
     school: { x: cx, y: 560, w: 2000, h: 540 }, final: true,
@@ -1263,10 +1327,13 @@ function buildPvpZone(server) {
   const obstacles = [], tufts = [];
   const cx = ARENA.x, cy = ARENA.y;
   [[1400, 980], [3000, 980], [1400, 2220], [3000, 2220]].forEach(function (p) { obstacles.push({ type: 'pillar', x: p[0], y: p[1], r: 38 }); });
+  const decor = [];
+  [[cx - 760, cy - 420], [cx + 760, cy - 420], [cx - 760, cy + 420], [cx + 760, cy + 420]].forEach(function (p) { decor.push({ type: 'brazier', x: p[0], y: p[1] }); });
+  [[cx - 400, cy - 560, '#ff4f8a', '승리'], [cx + 400, cy - 560, '#ff4f8a', '명예'], [cx - 400, cy + 560, '#ffd24a', '아레나'], [cx + 400, cy + 560, '#ffd24a', '1v1']].forEach(function (b) { decor.push({ type: 'banner', x: b[0], y: b[1], color: b[2], text: b[3] }); });
   for (let i = 0; i < 320; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.6 + rnd() * 0.7, seed: rnd() });
   return {
     key: 'pvp', kind: 'pvp', serverId: server.id, name: '온라인 아레나', subtitle: '실시간 1v1 PVP · ' + server.title + ' ' + server.name,
-    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: [], flowers: [], tufts: tufts,
+    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: [], flowers: [], tufts: tufts, decor: decor,
     portals: [{ id: 'back', x: cx, y: WORLD_H - 140, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
     playerSpawn: { x: cx - 360, y: cy + 40 }, bossSpawn: { x: cx + 360, y: cy + 40 }, spawns: [], arena: { x: cx, y: cy, rx: 1100, ry: 800 }, pvp: true,
   };

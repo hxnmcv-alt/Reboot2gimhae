@@ -35,7 +35,7 @@
     selJob: 'sword', selServer: 1, jobCards: [], gachaTimers: [], cutinTimer: null,
     dpad: { up: false, down: false, left: false, right: false },
     joy: { active: false, id: null, x: 0, y: 0, sx: 0, sy: 0, startX: 0, startY: 0, cx: 0, cy: 0 },
-    holdAtk: false, nearNpc: null, keys: {}, saveT: 4, lastHitSfx: 0, uid: 1,
+    holdAtk: false, atkBuffer: 0, nearNpc: null, keys: {}, saveT: 4, lastHitSfx: 0, uid: 1,
     guideIdx: 0, shopKind: 'accessory', hintTimer: null, frameNo: 0,
     idChecked: { id: '', name: '', ok: false },
     pvpTimer: 0, pvpState: 'idle', pvpNotice: '', pvpBannerT: 0,
@@ -224,7 +224,7 @@
     const w = window.innerWidth, h = window.innerHeight; const phys = w >= h ? 'landscape' : 'portrait';
     const cur = s === 'auto' ? phys : s;
     const bo = $('btnOrient');
-    if (bo) bo.textContent = cur === 'portrait' ? '▯ 세로' : '◫ 가로';
+    if (bo) { bo.textContent = cur === 'portrait' ? '◫ 가로' : '▯ 세로'; bo.title = cur === 'portrait' ? '가로모드로 전환' : '세로모드로 전환'; }
     Array.prototype.forEach.call(document.querySelectorAll('[data-orient]'), function (b) {
       b.classList.toggle('on', b.dataset.orient === s);
     });
@@ -1144,8 +1144,8 @@
     if (e.deadT > 0 || e.hp <= 0) return;
     amount = Math.max(1, Math.round(amount));
     e.hp -= amount; e.hitFlash = 0.14; e.hpShowT = 3;
-    if (crit) { G.hitStop = Math.max(G.hitStop, 0.032); addEffect({ kind: 'critBurst', x: e.x, y: e.y - 44 * e.def.scale, color: (opts && opts.fxColor) || (sk && sk.color) || '#ffe066', dur: 0.36, seed: Math.random() * 6 }); }
-    else if (sk && (sk.mult || 0) >= 2.5) { G.hitStop = Math.max(G.hitStop, 0.02); }
+    if (crit) { G.hitStop = Math.max(G.hitStop, 0.04); shake(5); addEffect({ kind: 'critBurst', x: e.x, y: e.y - 44 * e.def.scale, color: (opts && opts.fxColor) || (sk && sk.color) || '#ffe066', dur: 0.36, seed: Math.random() * 6 }); }
+    else { if (Math.random() < 0.4) shake(1.6); if (sk && (sk.mult || 0) >= 2.5) G.hitStop = Math.max(G.hitStop, 0.02); }
     G.acc.stats.totalDmg += amount;
     tutorialEvent('hit', 1);
     const top = e.y - 78 * e.def.scale - (e.def.tier === 'boss' ? 40 : 0);
@@ -1783,7 +1783,7 @@
     for (let i = 0; i < order.length; i++) {
       const id = order[i]; const q = QUEST_BY_ID[id]; if (!q) continue;
       if (id === acc.quest.activeId) continue;
-      if (q.repeat) { if (done.length > 0 || acc.quest.activeId) out.push(q); }
+      if (q.repeat) { if (done.indexOf('q4') >= 0 || done.some(function (x) { return String(x).indexOf('qr') === 0; })) out.push(q); } // v8.3: 반복 퀘스트는 스토리(q4) 완료 후 해금
       else {
         if (done.indexOf(id) >= 0) continue;
         if (i === 0) out.push(q);
@@ -1843,7 +1843,8 @@
   }
   function doAttack() {
     const p = G.player; const H = G.H; const acc = G.acc;
-    if (G.dead || p.attackCd > 0 || p.dashT > 0 || G.modalOpen || G.dialogue) return;
+    if (G.dead || p.dashT > 0 || G.modalOpen || G.dialogue) return;
+    if (p.attackCd > 0) { if (!G.holdAtk) G.atkBuffer = 0.22; return; } // v8.3: 터치 연타 버퍼 — 쿨다운 중 탭해도 다음 공격으로 자동 연결
     const now = G.time;
     if (p.comboTimer <= 0) p.comboIdx = 0; else p.comboIdx = (p.comboIdx + 1) % 3;
     const combo = p.comboIdx;
@@ -2209,6 +2210,8 @@
       popup(p.x + rand(-14, 14), p.y - 112, '-' + fmtNum(dmg), '#ff5c6c', opts.big ? 36 : 28, false, null, { dur: 0.8, rise: 60, stroke: '#3a0a10' });
       p.hurtT = 0.3; p.invulnT = Math.max(p.invulnT, 0.22); G.lastHurt = G.time;
       shake(opts.shake || 6); SFX.hurt();
+      /* v8.3: 모바일 햅틱 — 피격 시 짧은 진동 */
+      if (navigator.vibrate && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { try { navigator.vibrate(opts.big ? 34 : 16); } catch (e) { /* ignore */ } }
       if (acc.hp <= 0) { acc.hp = 0; playerDie(); }
     }
   }
@@ -2675,6 +2678,7 @@
       let dx = p.x - ox, dy = (p.y - 4) - oy; const d = Math.hypot(dx, dy);
       if (d < minD) { if (d < 0.01) { dx = 1; dy = 0; } p.x = ox + (dx / (d || 1)) * minD; p.y = 4 + oy + (dy / (d || 1)) * minD; }
     }
+    if (G.atkBuffer > 0) { G.atkBuffer -= dt; if (p.attackCd <= 0 && !G.holdAtk) { G.atkBuffer = 0; doAttack(); } }
     if ((G.holdAtk || G.keys[' ']) && p.attackCd <= 0) doAttack();
 
     // pet follow
@@ -2748,19 +2752,26 @@
       effects: G.effects.concat(ringFx), popups: G.popups, particles: G.particles, decals: G.decals,
       orbs: G.orbs.concat(G.shots.map(function (s) { return { x: s.x, y: s.y, r: s.r, color: s.color }; })),
       dummyStats: { total: G.dummyTotal, dps: currentDps(), best: Math.max(G.dummyBest, acc.stats.bestDps || 0) },
-      cam: G.cam, shake: G.shake, flash: G.flash,
+      cam: G.cam, shake: G.shake, flash: G.flash, dead: G.dead,
     };
     R.render(view);
     G.cam = view.cam;
   }
 
   /* ------------------------------------------------------------- HUD */
+  function shortSkillLabel(n, fallback) {
+    if (!n) return fallback;
+    let s = String(n).replace(/^(대성|태상)·\s*/, '');
+    if (s.length > 6) s = s.slice(0, 5) + '…';
+    return s;
+  }
   function syncSkillsHud() {
     const acc = G.acc; if (!acc) return;
     const node = JOBS[acc.nodeId]; const sk = node.skills;
-    setText($('qName'), sk[0] ? sk[0].name : '스킬 Q');
-    setText($('wName'), sk[1] ? sk[1].name : '스킬 W');
-    setText($('eName'), sk[2] ? sk[2].name : 'Lv.20 전직');
+    setText($('qName'), shortSkillLabel(sk[0] && sk[0].name, '스킬 Q'));
+    setText($('wName'), shortSkillLabel(sk[1] && sk[1].name, '스킬 W'));
+    setText($('eName'), shortSkillLabel(sk[2] && sk[2].name, 'Lv.20 전직'));
+    $('btnQ').title = sk[0] ? sk[0].name : ''; $('btnW').title = sk[1] ? sk[1].name : ''; $('btnE').title = sk[2] ? sk[2].name : '';
     const be = $('btnE'); be.classList.toggle('locked', !sk[2]);
     if (sk[2]) { $('eIcon').textContent = '✨'; be.style.background = 'radial-gradient(circle at 35% 28%, #fff, ' + sk[2].color + ' 58%, #4a2a8a)'; }
     else { $('eIcon').textContent = '🔒'; be.style.background = ''; }
@@ -2794,15 +2805,15 @@
     const H = G.H; const p = G.player; const node = H.node; const now = G.time;
     setText($('hudLv'), 'Lv.' + acc.level);
     setText($('hudName'), acc.name);
-    setText($('hudHpText'), fmtNum(Math.ceil(acc.hp)) + ' / ' + fmtNum(H.hpMax));
+    setText($('hudHpText'), fmtBig(Math.ceil(acc.hp)) + ' / ' + fmtBig(H.hpMax));
     setWidth($('hudHpFill'), clamp(acc.hp / H.hpMax * 100, 0, 100));
-    setText($('hudMpText'), fmtNum(Math.floor(acc.mp)) + ' / ' + fmtNum(H.mpMax));
+    setText($('hudMpText'), fmtBig(Math.floor(acc.mp)) + ' / ' + fmtBig(H.mpMax));
     setWidth($('hudMpFill'), clamp(acc.mp / H.mpMax * 100, 0, 100));
     const need = expNeed(acc.level);
     const expPct = acc.level >= CFG.MAX_LEVEL ? 100 : clamp(acc.exp / need * 100, 0, 100);
     setWidth($('hudExpFill'), expPct);
-    setText($('hudExpText'), acc.level >= CFG.MAX_LEVEL ? 'Lv.300 MAX' : 'EXP ' + expPct.toFixed(1) + '% (' + fmtNum(acc.exp) + ' / ' + fmtNum(need) + ')');
-    setText($('hudGold'), '🪙 ' + fmtNum(acc.gold));
+    setText($('hudExpText'), acc.level >= CFG.MAX_LEVEL ? 'Lv.300 MAX' : 'EXP ' + expPct.toFixed(1) + '% (' + fmtBig(acc.exp) + ' / ' + fmtBig(need) + ')');
+    setText($('hudGold'), '🪙 ' + fmtBig(acc.gold));
     setText($('hudSp'), '⭐ SP ' + acc.sp);
     $('hudSpend').classList.toggle('pulse', acc.sp > 0);
     let qid = acc.quickPotion;
@@ -2821,7 +2832,7 @@
     if (now < G.buffs.spd.until) chips.push('<span class="buff-chip spd">💨 속도 +' + Math.round(G.buffs.spd.v * 100) + '% · ' + Math.ceil(G.buffs.spd.until - now) + '초</span>');
     if (acc.expBuff && Date.now() < acc.expBuff.until) chips.push('<span class="buff-chip exp">⚡ 경험치 +' + Math.round(acc.expBuff.v * 100) + '% · ' + Math.ceil((acc.expBuff.until - Date.now()) / 1000) + '초</span>');
     if ((acc.adminDmgMult || 1) > 1.001) chips.push('<span class="buff-chip admin">⚔ 데미지 ×' + (Math.round(acc.adminDmgMult * 100) / 100) + '</span>');
-    if (p.shield > 0) chips.push('<span class="buff-chip shield">🛡 보호막 ' + fmtNum(p.shield) + '</span>');
+    if (p.shield > 0) chips.push('<span class="buff-chip shield">🛡 보호막 ' + fmtBig(p.shield) + '</span>');
     if (H.caracal) chips.push('<span class="buff-chip caracal">🐱 카라칼 +1000%</span>');
     if (H.doge) chips.push('<span class="buff-chip caracal">🐶 도지 +127%</span>');
     const bh = chips.join(''); const bs = $('buffStrip'); if (bs.__h !== bh) { bs.__h = bh; bs.innerHTML = bh; }
@@ -2855,7 +2866,7 @@
         setText($('bossName'), b.def.name + (b.def.pvp ? ' · ' + (b.def.pvpTitle || b.def.title) : ''));
         setText($('bossLv'), G.zoneKind === 'pvp' ? '★ ' + b.def.pvpRating : ('Lv.' + b.level + ' · 페이즈 ' + (b.phase || 1) + (b.phase >= 4 ? ' 격노!' : '')));
         setWidth($('bossFill'), clamp(b.hp / b.maxHp * 100, 0, 100));
-        setText($('bossHpText'), fmtNum(Math.ceil(b.hp)) + ' / ' + fmtNum(b.maxHp));
+        setText($('bossHpText'), fmtBig(Math.ceil(b.hp)) + ' / ' + fmtBig(b.maxHp));
         $('bossBadge').textContent = b.def.pvp ? 'PVP' : (b.def.finalBoss ? '극악' : 'BOSS');
       } else if (b || G.zoneKind === 'pvp') {
         setWidth($('bossFill'), 0);
@@ -2877,28 +2888,40 @@
     }
     const pex = $('pvpExitBtn');
     if (pex) { const showEx = (G.zoneKind === 'pvp' && !G.pvpQueue.active); if (pex.__show !== showEx) { pex.__show = showEx; pex.classList.toggle('hidden', !showEx); } }
+    if (document.body.classList.contains('pvp-zone') !== (G.zoneKind === 'pvp')) document.body.classList.toggle('pvp-zone', G.zoneKind === 'pvp'); // v8.3: PVP 전용 모바일 HUD 배치
     syncTutorial();
   }
   function updateContextButton() {
     const btn = $('btnInteract');
     const pp = $('portalPrompt');
+    const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     if (G.nearPortal && !G.modalOpen && !G.dialogue && !G.dead) {
-      btn.classList.remove('hidden'); const lb = btn.querySelector('.lb'); if (lb.__t !== '입장') { lb.__t = '입장'; lb.textContent = '입장'; }
+      // v8.3: 터치 기기에서는 하단 중앙 '입장' 버튼 대신 입장 프롬프트가 같은 역할을 한다 (튜토리얼 박스·조작 버튼과 겹침 방지)
+      if (coarse) btn.classList.add('hidden');
+      else {
+        btn.classList.remove('hidden'); const lb = btn.querySelector('.lb'); if (lb.__t !== '입장') { lb.__t = '입장'; lb.textContent = '입장'; }
+      }
       if (pp) {
         const lock = zoneLockReason(G.nearPortal.to);
         pp.classList.remove('hidden'); pp.classList.toggle('locked', !!lock);
         setText($('ppLabel'), lock ? '🔒 ' + G.nearPortal.label + ' — 입장 불가' : '🌀 입장하기 — ' + G.nearPortal.label);
         setText($('ppSub'), lock ? lock : (G.nearPortal.sub || '탭 또는 F 키로 입장'));
         try {
-          const sp = R.worldToScreen(G.nearPortal.x, G.nearPortal.y);
           const lv = getLocalViewport();
-          const bx = clamp(sp.x, 130, lv.w - 130), by = clamp(sp.y - 74, 110, lv.h - 150);
-          if (pp.__x !== Math.round(bx) || pp.__y !== Math.round(by)) { pp.__x = Math.round(bx); pp.__y = Math.round(by); pp.style.left = bx + 'px'; pp.style.top = by + 'px'; }
+          if (lv.w <= 760 && lv.h > lv.w) {
+            // 세로 모바일: HUD·튜토리얼 박스와 겹치지 않는 고정 위치 (CSS가 배치)
+            pp.classList.add('pinned'); pp.style.left = ''; pp.style.top = '';
+          } else {
+            pp.classList.remove('pinned');
+            const sp = R.worldToScreen(G.nearPortal.x, G.nearPortal.y);
+            const bx = clamp(sp.x, 130, lv.w - 130), by = clamp(sp.y - 74, 92, lv.h - 150);
+            if (pp.__x !== Math.round(bx) || pp.__y !== Math.round(by)) { pp.__x = Math.round(bx); pp.__y = Math.round(by); pp.style.left = bx + 'px'; pp.style.top = by + 'px'; }
+          }
         } catch (e) { /* ignore */ }
       }
     } else {
       btn.classList.add('hidden');
-      if (pp) pp.classList.add('hidden');
+      if (pp) { pp.classList.add('hidden'); pp.classList.remove('pinned'); }
     }
   }
 
@@ -3247,7 +3270,7 @@
     $('charTitle').textContent = 'Lv.' + acc.level + ' ' + acc.name;
     $('charPath').textContent = node.pathNames.join(' → ');
     const cells = [
-      ['공격력', fmtNum(H.atk)], ['최대 HP', fmtNum(H.hpMax)], ['최대 MP', fmtNum(H.mpMax)],
+      ['공격력', fmtBig(H.atk)], ['최대 HP', fmtBig(H.hpMax)], ['최대 MP', fmtBig(H.mpMax)],
       ['치명타', H.crit + '%'], ['치명타 피해', Math.round(H.critDmg * 100) + '%'], ['방어력', H.def + ' (' + Math.round((1 - 100 / (100 + H.def)) * 100) + '% 감소)'],
       ['이동속도', H.spd.toFixed(2) + 'x'], ['공격속도', H.atkSpeed.toFixed(2) + 'x'], ['펫', H.petDef ? H.petDef.name : '없음'],
     ];
@@ -3416,8 +3439,8 @@
     if (!avail.length) html += '<div class="quest-card"><div class="qc-desc">모든 퀘스트를 완료했어요! 🎉</div></div>';
     avail.forEach(function (nq) {
       const wasDone = (acc.quest.doneIds || []).indexOf(nq.id) >= 0;
-      html += '<div class="quest-card' + (nq.repeat ? ' repeat' : '') + '"><h4>' + (wasDone || nq.repeat ? '🔄 ' : '📜 ') + nq.title + (nq.repeat ? ' <span class="qc-tag">반복</span>' : '') + '</h4><div class="qc-desc">' + nq.desc + '</div><div class="qc-rew">보상: ' + nq.rewardText + '</div>' +
-        '<div class="quest-actions"><button type="button" class="small-btn primary" data-quest-accept="' + nq.id + '">' + (wasDone || nq.repeat ? '🔄 다시받기' : '📜 받기') + '</button></div></div>';
+      html += '<div class="quest-card' + (nq.repeat ? ' repeat' : '') + '"><h4>' + (wasDone ? '🔄 ' : '📜 ') + nq.title + (nq.repeat ? ' <span class="qc-tag">반복</span>' : '') + '</h4><div class="qc-desc">' + nq.desc + '</div><div class="qc-rew">보상: ' + nq.rewardText + '</div>' +
+        '<div class="quest-actions"><button type="button" class="small-btn primary" data-quest-accept="' + nq.id + '">' + (wasDone ? '🔄 다시받기' : '📜 받기') + '</button></div></div>';
     });
     html += '<h3 class="sec-title">완료한 퀘스트</h3>';
     const done = acc.quest.doneIds || [];
@@ -3462,7 +3485,7 @@
   function openShop(kind) { SFX.click(); const def = SHOPS[kind]; $('shopTitle').textContent = def.title + ' · ' + def.sub; G.shopKind = kind; renderShop(); openModal('modalShop'); tutorialEvent('ui'); }
   function renderShop() {
     const acc = G.acc; const kind = G.shopKind; const list = $('shopList');
-    $('shopGold').textContent = fmtNum(acc.gold);
+    $('shopGold').textContent = fmtBig(acc.gold);
     if (kind === 'accessory') {
       list.innerHTML = SHOP_ACCESSORIES.map(function (a) {
         const owned = acc.inv.accessories.includes(a.id); const eq = acc.equipped[a.slot] === a.id; const afford = acc.gold >= a.price;
@@ -4217,7 +4240,7 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '8.0.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '8.1.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
         nearPortal: G.nearPortal ? { id: G.nearPortal.id, to: G.nearPortal.to, label: G.nearPortal.label, lock: zoneLockReason(G.nearPortal.to) } : null,
         portalPrompt: (function () { const el = document.getElementById('portalPrompt'); return el && !el.classList.contains('hidden') ? { hidden: false, label: document.getElementById('ppLabel').textContent, sub: document.getElementById('ppSub').textContent, left: el.style.left, top: el.style.top } : null; })(),
         questAvailable: (G.acc ? questAvailable().map(function (q) { return q.id; }) : []),
@@ -4255,7 +4278,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '8.0.0',
+    version: '8.1.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
