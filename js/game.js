@@ -4089,9 +4089,15 @@
   if ($('btnAutoPot')) $('btnAutoPot').addEventListener('click', function () { toggleAutoPotion(); });
   if ($('setAutoPot')) $('setAutoPot').addEventListener('change', function () { toggleAutoPotion($('setAutoPot').checked); });
   (function () {
-    /* v8.3: 모바일에서 스위치를 직접 탭해도 확실히 토글되도록 슬라이더 클릭을 직접 처리 */
-    const sl = document.querySelector('#setAutoPot + .slider');
-    if (sl) sl.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); toggleAutoPotion(!G.settings.autoPotion); });
+    /* v8.3: 모바일에서 설정 스위치를 직접 탭해도 확실히 토글되도록 슬라이더 클릭을 직접 처리 (setFx·setDmgNum·setAutoPot 공통) */
+    Array.prototype.forEach.call(document.querySelectorAll('.switch .slider'), function (sl) {
+      sl.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        const inp = sl.parentElement.querySelector('input[type="checkbox"]'); if (!inp) return;
+        inp.checked = !inp.checked;
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
   })();
   syncAutoPotUI();
   Array.prototype.forEach.call(document.querySelectorAll('[data-quality]'), function (b) {
