@@ -15,6 +15,9 @@ const R = (function () {
   let groundCanvas = null, groundKey = '';
   let fxLevel = 1;
   let caracalImg = null, caracalReady = false;
+  let dogeImg = null, dogeReady = false;
+  const bossImg = { suroKing: null, gosanLord: null };
+  const bossReady = { suroKing: false, gosanLord: false };
 
   function setup(cv) {
     canvas = cv;
@@ -23,6 +26,14 @@ const R = (function () {
       caracalImg = new Image();
       caracalImg.onload = function () { caracalReady = true; };
       caracalImg.src = 'assets/caracal-acc.png?v=3';
+      dogeImg = new Image();
+      dogeImg.onload = function () { dogeReady = true; };
+      dogeImg.src = 'assets/doge-acc.png?v=5';
+      [['suroKing', 'assets/boss-suroking.png?v=5'], ['gosanLord', 'assets/boss-gosan.png?v=5']].forEach(function (bp) {
+        const im = new Image();
+        im.onload = function () { bossReady[bp[0]] = true; };
+        im.src = bp[1]; bossImg[bp[0]] = im;
+      });
     } catch (e) { /* ignore */ }
     resize();
   }
@@ -110,8 +121,10 @@ const R = (function () {
     c.translate(w / 2, h * 0.97);
     const s = Math.min(w / 122, h / 158);
     c.scale(s, s);
+    if (opts && opts.doge && dogeReady) drawDogeAura(0, 0, t || 0, 0.72);
     drawChibi(node, 0, 0, 1, t || 0, { idle: true, preview: true });
     if (opts && opts.caracal && caracalReady) drawCaracalOrbit(0, 0, 1, t || 0, 0.85);
+    if (opts && opts.doge && dogeReady) drawDogeOrbit(0, 0, 1, t || 0, 0.6);
     c.restore();
     ctx = oldCtx; canvas = oldCanvas;
   }
@@ -141,6 +154,56 @@ const R = (function () {
     }
   }
 
+  /* 도지(시바견) 액세서리 — 신성한 빛의 아우라 + 작은 도지들이 공전 */
+  function drawDogeAura(x, y, t, mul) {
+    if (!dogeReady) return;
+    if (fxLevel <= 0 && mul !== 0.72) return;
+    const m = mul || 1;
+    const pulse = 0.84 + Math.sin(t * 3.2) * 0.14;
+    ctx.save();
+    // 1) 하늘빛 + 금빛 이중 아우라
+    const g = ctx.createRadialGradient(x, y - 44 * m, 6, x, y - 44 * m, 88 * m * pulse);
+    g.addColorStop(0, 'rgba(255,236,150,0.42)'); g.addColorStop(0.5, 'rgba(120,225,255,0.26)'); g.addColorStop(1, 'rgba(120,225,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y - 42 * m, 74 * m * pulse, 86 * m * pulse, 0, 0, Math.PI * 2); ctx.fill();
+    // 2) 발밑 성광 링 (이중)
+    ctx.strokeStyle = 'rgba(255,240,170,0.78)'; ctx.lineWidth = 2.6 * m;
+    ctx.beginPath(); ctx.ellipse(x, y - 2 * m, (40 + Math.sin(t * 2.6) * 3) * m, (15 + Math.sin(t * 2.6) * 1.4) * m, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(130,230,255,0.72)'; ctx.lineWidth = 1.8 * m;
+    ctx.beginPath(); ctx.ellipse(x, y - 2 * m, (52 + Math.sin(t * 2.1 + 1) * 4) * m, (19 + Math.sin(t * 2.1 + 1) * 1.6) * m, 0, 0, Math.PI * 2); ctx.stroke();
+    // 3) 상승하는 별가루
+    for (let i = 0; i < 7; i++) {
+      const a = t * 1.1 + i * 0.9, rr = (30 + (i % 3) * 12) * m;
+      const rise = (t * 30 + i * 19) % (76 * m), py = y - 8 * m - rise;
+      ctx.globalAlpha = 0.45 + 0.55 * (1 - rise / (76 * m));
+      star4(x + Math.cos(a) * rr, py, (3 + (i % 2) * 1.6) * m, t * 2 + i, i % 2 ? '#fff6c2' : '#9ff3ff', OUT);
+    }
+    ctx.restore();
+  }
+  function drawDogeOrbit(x, y, dir, t, mul) {
+    if (!dogeReady) return;
+    if (fxLevel <= 0 && mul !== 0.72 && mul !== 0.6) return;
+    const m = mul || 1;
+    const n = 5;
+    const asp = (dogeImg.naturalWidth || 301) / (dogeImg.naturalHeight || 431);
+    for (let i = 0; i < n; i++) {
+      const a = t * 1.15 + (i / n) * Math.PI * 2 + 0.5;
+      const rad = (94 + Math.sin(t * 2.6 + i * 1.3) * 8) * m;
+      const px = x + Math.cos(a) * rad, py = y - 52 * m + Math.sin(a) * rad * 0.42;
+      const depth = Math.sin(a);
+      const h = (40 + depth * 6) * m, w = h * asp;
+      ctx.save();
+      ctx.globalAlpha = 0.82 + depth * 0.16;
+      const g = ctx.createRadialGradient(px, py, 2, px, py, h * 0.95);
+      g.addColorStop(0, 'rgba(130,230,255,0.55)'); g.addColorStop(0.55, 'rgba(255,225,120,0.36)'); g.addColorStop(1, 'rgba(255,225,120,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(px, py, h * 0.95, h * 0.95, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.translate(px, py); ctx.rotate(Math.sin(t * 2 + i) * 0.1);
+      if (Math.cos(a) < 0) ctx.scale(-1, 1);
+      ctx.drawImage(dogeImg, -w / 2, -h / 2, w, h);
+      ctx.restore();
+      if (fxLevel > 0.05) { ctx.save(); ctx.globalAlpha = 0.9; star4(px + Math.cos(a * 2) * 16, py - 16 * m + Math.sin(t * 5 + i) * 5, 3.8 * m, t * 3 + i, '#ffe680', OUT); ctx.restore(); }
+    }
+  }
+
   function previewPet(cv, petDef, t) {
     const c = cv.getContext('2d');
     const oldCtx = ctx, oldCanvas = canvas;
@@ -166,7 +229,8 @@ const R = (function () {
   /* Draws a full chibi hero at feet position (x,y). */
   function drawChibi(node, x, y, dir, t, o) {
     o = o || {};
-    if (node && node.jechon !== undefined) { drawWukong(node, x, y, dir, t, o); return; }
+    if (node && node.special === 'jecheon') { drawWukong(node, x, y, dir, t, o); return; }
+    if (node && node.special === 'okhwang') { drawOkhwang(node, x, y, dir, t, o); return; }
     const stage = o.stage !== undefined ? o.stage : node.stage;
     const aura = node.aura;
     const weapon = o.weapon || node.weapon;
@@ -532,6 +596,215 @@ const R = (function () {
 
     ctx.restore(); // -bob
     ctx.restore(); // translate/scale
+  }
+
+  /* ------------------------------------------------------- 옥황상제 (천상의 옥제) */
+  /* 면류관(구슬 발), 옥홀, 청금 도포, 천상의 구름·별빛 오라(초월마다 성대해짐) */
+  function drawOkhwang(node, x, y, dir, t, o) {
+    const k = node.okhwang || 0;
+    const flip = dir < 0 ? -1 : 1;
+    const sc = o.scale || 1;
+    const moving = !!o.moving;
+    const walk = moving ? Math.sin(t * 11) : 0;
+    const bob = moving ? Math.abs(Math.sin(t * 11)) * 3.2 : Math.sin(t * 2.1) * 1.8;
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(sc, sc);
+
+    // ---- 천상 오라: 별빛 + 구름(1~) + 후광(2~) + 천의 날개(3~) + 대후광(4)
+    if (!o.noAura) {
+      const pulse = 0.82 + Math.sin(t * 3.6) * 0.15;
+      const R = 78 + k * 12;
+      const grad = ctx.createRadialGradient(0, -10, 4, 0, -10, R);
+      grad.addColorStop(0, k >= 3 ? 'rgba(255,228,130,0.72)' : 'rgba(120,235,255,0.62)');
+      grad.addColorStop(0.55, k >= 2 ? 'rgba(110,215,255,0.34)' : 'rgba(90,200,255,0.22)');
+      grad.addColorStop(1, 'rgba(90,200,255,0)');
+      ctx.save(); ctx.globalAlpha = 0.92; ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.ellipse(0, -8, (64 + k * 9) * pulse, (28 + k * 4) * pulse, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      // 천상의 구름 소용돌이 (1초월~)
+      if (k >= 1 && fxLevel > 0) {
+        for (let i = 0; i < 3 + k; i++) {
+          const a = t * 0.8 + (i / (3 + k)) * Math.PI * 2;
+          const rx2 = 54 + k * 4, ry2 = 17 + k * 2;
+          ctx.save(); ctx.globalAlpha = 0.52 + Math.sin(t * 2.6 + i) * 0.2;
+          cloudPuff(Math.cos(a) * rx2, 6 + Math.sin(a) * ry2, 11 + (i % 2) * 3, k >= 2 ? '#fff6d8' : '#e8faff', k >= 2 ? '#ffd95a' : '#9fe6ff');
+          ctx.restore();
+        }
+      }
+      // 상승하는 별빛 (0~)
+      if (fxLevel > 0.05) {
+        const nS = 5 + k * 2;
+        for (let i = 0; i < nS; i++) {
+          const a = t * 1.3 + i * 2.1, rr = 26 + (i % 3) * 14;
+          const rise = (t * 34 + i * 27) % 100, fy = 8 - rise;
+          ctx.save(); ctx.globalAlpha = 0.9 * (1 - rise / 100);
+          star4(Math.cos(a) * rr, fy, 3.4 + (i % 2) * 1.6 + k * 0.3, t * 2.4 + i, i % 2 ? '#fff6c2' : '#9ff3ff', null); ctx.restore();
+        }
+      }
+      // 2초월~: 별빛 후광 링 (등 뒤)
+      if (k >= 2) {
+        ctx.save(); ctx.globalAlpha = 0.8; ctx.lineWidth = 3.4; ctx.strokeStyle = k >= 4 ? '#fff2a8' : '#9ff3ff';
+        if (fxLevel > 0.05) { ctx.shadowColor = k >= 3 ? '#ffe066' : '#7fe8ff'; ctx.shadowBlur = 14; }
+        const hr = 44 + k * 3;
+        ctx.beginPath(); ctx.ellipse(0, -64, hr, hr, 0, 0, Math.PI * 2); ctx.stroke();
+        if (k >= 3) { ctx.globalAlpha = 0.55; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, -64, hr + 9, hr + 9, 0, 0, Math.PI * 2); ctx.stroke(); }
+        for (let i = 0; i < 6 + k * 2; i++) { const a = t * 0.7 + i * (Math.PI * 2) / (6 + k * 2); star4(Math.cos(a) * (hr + 3), -64 + Math.sin(a) * (hr + 3), 4 + k * 0.5, t * 2 + i, '#fff6c2', null); }
+        ctx.restore();
+      }
+      // 3초월~: 천의(별빛 날개)
+      if (k >= 3 && fxLevel > 0.05) {
+        const flap = Math.sin(t * 5) * 0.22;
+        const nW = k >= 4 ? 3 : 2;
+        for (let wI = 0; wI < nW; wI++) for (let side = -1; side <= 1; side += 2) {
+          ctx.save(); ctx.translate(side * 12, -50 - wI * 12); ctx.scale(side, 1); ctx.rotate(-0.32 - wI * 0.3 + flap);
+          const len = 52 + k * 5 - wI * 6;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(len * 0.62, -len * 0.76, len, -len * 0.36);
+          ctx.quadraticCurveTo(len * 0.72, -len * 0.16, len * 0.9, len * 0.14); ctx.quadraticCurveTo(len * 0.5, len * 0.04, 0, len * 0.22); ctx.closePath();
+          fillStroke(wI === 0 ? 'rgba(120,230,255,0.85)' : (wI === 1 ? 'rgba(170,242,255,0.8)' : 'rgba(255,238,160,0.85)'), OUT, 2.6);
+          ctx.restore();
+        }
+      }
+      // 4초월: 청금 대후광 링 + 12광선
+      if (k >= 4) {
+        ctx.save(); ctx.globalAlpha = 0.85; ctx.lineWidth = 4; ctx.strokeStyle = '#ffe066';
+        ctx.shadowColor = '#7fe8ff'; ctx.shadowBlur = 16;
+        const hr2 = 60 + Math.sin(t * 3) * 3;
+        ctx.beginPath(); ctx.ellipse(0, -66, hr2, hr2, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = 2.4; ctx.strokeStyle = '#9ff3ff';
+        for (let i = 0; i < 12; i++) { const a = t * 0.5 + i * Math.PI / 6; ctx.beginPath(); ctx.moveTo(Math.cos(a) * (hr2 + 4), -66 + Math.sin(a) * (hr2 + 4)); ctx.lineTo(Math.cos(a) * (hr2 + 16), -66 + Math.sin(a) * (hr2 + 16)); ctx.stroke(); }
+        ctx.restore();
+      }
+    }
+
+    // 그림자
+    const shg = ctx.createRadialGradient(0, 2, 2, 0, 2, 26);
+    shg.addColorStop(0, 'rgba(10,15,20,0.42)'); shg.addColorStop(1, 'rgba(10,15,20,0)');
+    ctx.fillStyle = shg; ctx.beginPath(); ctx.ellipse(0, 3, 26, 9, 0, 0, Math.PI * 2); ctx.fill();
+
+    ctx.save(); ctx.translate(0, -bob);
+    const legSwing = moving ? walk * 5 : 0;
+
+    // ---- 넓은 소매(천의) 좌우
+    const sleeveW = 13 + k * 2.2;
+    for (let side = -1; side <= 1; side += 2) {
+      if (side === flip) continue;
+      const sw = Math.sin(t * 2.4 + (side < 0 ? 1 : 0)) * 3;
+      ctx.beginPath(); ctx.moveTo(side * 14, -48);
+      ctx.quadraticCurveTo(side * (26 + sleeveW), -34 + sw, side * (24 + sleeveW * 0.7), -8 + sw);
+      ctx.quadraticCurveTo(side * 18, -12, side * 13, -24); ctx.closePath();
+      fillStroke('#2a97ba', OUT, 3);
+      ctx.strokeStyle = '#ffd95a'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(side * (24 + sleeveW * 0.72), -9 + sw); ctx.quadraticCurveTo(side * (27 + sleeveW), -22, side * (25 + sleeveW), -34 + sw); ctx.stroke();
+    }
+
+    // ---- 다리 + 금장 신발
+    rr(-11 + legSwing * 0.4, -22, 9, 16, 4); fillStroke('#163d56', OUT, 2.6);
+    rr(2 - legSwing * 0.4, -22, 9, 16, 4); fillStroke('#163d56', OUT, 2.6);
+    rr(-14 + legSwing * 0.4, -8, 12, 9, 4); fillStroke('#233a55', OUT, 2.6);
+    rr(2 - legSwing * 0.4, -8, 12, 9, 4); fillStroke('#233a55', OUT, 2.6);
+    ctx.fillStyle = '#ffd95a'; ctx.fillRect(-13 + legSwing * 0.4, -4, 10, 2.2); ctx.fillRect(3 - legSwing * 0.4, -4, 10, 2.2);
+
+    // ---- 도포 하의 자락 + 금테
+    ctx.beginPath(); ctx.moveTo(-19, -30); ctx.lineTo(19, -30); ctx.lineTo(24 + legSwing * 0.2, -2); ctx.quadraticCurveTo(12, 2, 0, -2); ctx.quadraticCurveTo(-12, 2, -24 + legSwing * 0.2, -2); ctx.closePath();
+    fillStroke(k >= 2 ? '#1f86ad' : '#2488a8', OUT, 3.2);
+    ctx.strokeStyle = '#ffd95a'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-20, -14); ctx.lineTo(20, -14); ctx.stroke();
+    ctx.strokeStyle = '#ffe9a0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -28); ctx.lineTo(0, -4); ctx.stroke();
+
+    // ---- 상의: 청금 도포 + 흰 속옷 깃 + 가슴 별 + 금장 어깨갑주 + 옥 허리띠
+    rr(-18, -52, 36, 32, 11); fillStroke('#2a97ba', OUT, 3.6);
+    ctx.save(); ctx.strokeStyle = '#f2fbff'; ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-8, -51); ctx.lineTo(4, -30); ctx.stroke();
+    ctx.strokeStyle = '#ffd95a'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-11, -51); ctx.lineTo(1, -30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(10, -51); ctx.lineTo(4, -38); ctx.stroke(); ctx.restore();
+    star4(flip * 6, -40, 4.5 + k * 0.5, 0, k >= 3 ? '#fff2a8' : '#eaffff', OUT);
+    for (let side = -1; side <= 1; side += 2) {
+      rr(side * 16 - 7, -54, 14, 10, 4); fillStroke(k >= 2 ? '#ffd95a' : '#e6bd4a', OUT, 2.4);
+      circ(side * 17, -49, 2.6, k >= 2 ? '#7ff0ff' : '#bff7e0', OUT, 1.2);
+      if (k >= 3) poly([[side * 16 - 5, -54], [side * 16, -63], [side * 16 + 5, -54]], '#fff2a8', OUT, 2);
+    }
+    rr(-18, -26, 36, 6, 3); fillStroke('#ffd95a', OUT, 2.2);
+    circ(0, -23, 4.2, '#8ff4d0', OUT, 1.8); circ(0, -23, 1.8, '#fff');
+    if (k >= 1) {
+      ctx.strokeStyle = '#ffd95a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -19); ctx.lineTo(0, -12); ctx.stroke();
+      circ(0, -11, 3, '#7ff0ff', OUT, 1.4);
+    }
+
+    // ---- 얼굴: 옥 같은 맑은 피부 + 고결한 수염
+    const hy = -68;
+    ctx.beginPath(); ctx.moveTo(-21, hy - 6); ctx.quadraticCurveTo(-28, hy + 18, -18 - (moving ? legSwing : 0), hy + 36 + k * 2); ctx.lineTo(-8, hy + 22); ctx.lineTo(8, hy + 22); ctx.lineTo(18 + (moving ? legSwing : 0), hy + 36 + k * 2); ctx.quadraticCurveTo(28, hy + 18, 21, hy - 6); ctx.closePath(); fillStroke('#1e1a2e', OUT, 3);
+    circ(0, hy, 21, '#ffe9d2', OUT, 3.4);
+    ctx.strokeStyle = '#e6bd4a'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-11, hy - 2); ctx.lineTo(-4, hy - 4); ctx.moveTo(11, hy - 2); ctx.lineTo(4, hy - 4); ctx.stroke();
+    circ(-6.5 + flip * 1.2, hy + 2, 3.4, '#ffffff', OUT, 1.4); circ(6.5 + flip * 1.2, hy + 2, 3.4, '#ffffff', OUT, 1.4);
+    circ(-6 + flip * 1.6, hy + 2, 1.9, '#1f9fc0'); circ(7 + flip * 1.6, hy + 2, 1.9, '#1f9fc0');
+    const beardLen = 14 + k * 4;
+    ctx.beginPath(); ctx.moveTo(-9, hy + 11); ctx.quadraticCurveTo(-10, hy + 14 + beardLen * 0.5, 0 + flip, hy + 12 + beardLen); ctx.quadraticCurveTo(10, hy + 14 + beardLen * 0.5, 9, hy + 11); ctx.quadraticCurveTo(0, hy + 13, -9, hy + 11); ctx.closePath();
+    fillStroke(k >= 4 ? '#f4f0e6' : '#2a2438', OUT, 2.2);
+    ctx.strokeStyle = k >= 4 ? '#f4f0e6' : '#2a2438'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(-8, hy + 9); ctx.quadraticCurveTo(0, hy + 6, 8, hy + 9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0 + flip * 1, hy + 9, 3.4, 0.1 * Math.PI, 0.9 * Math.PI); ctx.strokeStyle = '#8a3a3a'; ctx.lineWidth = 1.8; ctx.stroke();
+
+    // ---- 면류관 (평천관 + 앞뒤로 늘어진 옥구슬 발)
+    const crownY = hy - 26;
+    ctx.save();
+    if (k >= 1) { ctx.shadowColor = k >= 3 ? '#ffe066' : '#7fe8ff'; ctx.shadowBlur = 8 + k * 3; }
+    rr(-17, crownY - 2, 34, 12, 3); fillStroke('#1f2d4a', OUT, 2.6);
+    ctx.fillStyle = '#ffd95a'; ctx.fillRect(-17, crownY + 5, 34, 3);
+    circ(0, crownY + 3, 3.4, k >= 2 ? '#fff2a8' : '#7ff0ff', OUT, 1.4);
+    ctx.save(); ctx.rotate(-0.06 * flip);
+    rr(-27, crownY - 8, 54, 7, 3); fillStroke(k >= 3 ? '#fff2a8' : '#16233c', OUT, 2.6);
+    ctx.fillStyle = '#ffd95a'; ctx.fillRect(-25, crownY - 6, 50, 2.2);
+    if (k >= 2) { for (let i = -2; i <= 2; i++) circ(i * 9, crownY - 4.5, 2.2, '#7ff0ff', OUT, 1); }
+    ctx.restore();
+    const strands = 3 + Math.min(2, Math.floor(k / 2));
+    const beads = 4 + Math.min(2, k);
+    for (let s = 0; s < strands; s++) {
+      const bx = -22 + s * (44 / (strands - 1));
+      ctx.strokeStyle = '#ffd95a'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(bx, crownY - 1); ctx.lineTo(bx, crownY + 4 + beads * 5); ctx.stroke();
+      for (let b = 0; b < beads; b++) {
+        const by = crownY + 5 + b * 5 + Math.sin(t * 2.2 + s + b) * 0.7;
+        circ(bx, by, 2.3, b % 2 ? '#7ff0ff' : (b % 3 === 0 ? '#ff5c7a' : '#ffd95a'), OUT, 1.1);
+      }
+      const bx2 = -bx * 0.85;
+      ctx.strokeStyle = 'rgba(255,217,90,0.8)'; ctx.beginPath(); ctx.moveTo(bx2, crownY); ctx.lineTo(bx2, crownY + 4 + beads * 4); ctx.stroke();
+      for (let b = 0; b < beads; b++) circ(bx2, crownY + 6 + b * 4.4, 1.9, '#7ff0ff', OUT, 1);
+    }
+    if (k >= 4) star4(0, crownY - 12, 6, t * 1.4, '#fff6c2', OUT);
+    ctx.restore();
+
+    // ---- 옥홀 + 앞팔
+    const atk = o.attack || 0;
+    drawJadeScepter(k, flip, t, atk, o);
+    rr(flip * 15 - 5, -45, 12, 9, 4.5); fillStroke('#ffe9d2', OUT, 2.4);
+    rr(flip * 17 - 5, -43, 11, 5, 2.5); fillStroke(k >= 1 ? '#ffd95a' : '#d9a83c', OUT, 1.8);
+
+    ctx.restore(); // -bob
+    ctx.restore(); // translate/scale
+  }
+
+  function drawJadeScepter(k, flip, t, atk, o) {
+    ctx.save();
+    const len = 70 + k * 7;
+    const restAng = flip * 2.5 + Math.sin(t * 2) * 0.05;
+    const swingAng = -flip * 1.1 + atk * flip * 2.3;
+    const ang = atk > 0 ? swingAng : restAng;
+    ctx.translate(flip * 15, -40);
+    ctx.save();
+    ctx.rotate(ang - flip * 0.4);
+    if (k >= 1) { ctx.shadowColor = k >= 3 ? '#ffe066' : '#7fe8ff'; ctx.shadowBlur = 8 + k * 3; }
+    ctx.beginPath(); ctx.moveTo(-4.5, len / 2); ctx.lineTo(-4.5, -len / 2 + 8); ctx.quadraticCurveTo(-4.5, -len / 2 - 4, 0, -len / 2 - 6); ctx.quadraticCurveTo(5, -len / 2 - 4, 5, -len / 2 + 8); ctx.lineTo(5, len / 2); ctx.closePath();
+    fillStroke(k >= 4 ? '#d8fff2' : (k >= 2 ? '#9ff0d0' : '#7fdcb8'), OUT, 2.8);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-1.5, -len / 2 + 2); ctx.lineTo(-1.5, len / 2 - 6); ctx.stroke();
+    rr(-6, -len / 2 + 6, 12, 6, 2); fillStroke('#ffd95a', OUT, 2);
+    rr(-6, len / 2 - 4, 12, 8, 3); fillStroke('#ffd95a', OUT, 2);
+    ctx.strokeStyle = '#ff5c7a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, len / 2 + 4); ctx.lineTo(Math.sin(t * 3) * 2, len / 2 + 14); ctx.stroke();
+    circ(0, len / 2 + 4, 2.4, '#ff5c7a', OUT, 1.2);
+    if (k >= 1) star4(0, -len / 2 - 8, 4 + k * 0.8, t * 2.4, k >= 3 ? '#ffe066' : '#fff6c2', OUT);
+    if (k >= 2) { ctx.save(); ctx.globalAlpha = 0.6 + Math.sin(t * 8) * 0.25; circ(-6, -len / 2 + 2, 5, '#7fe8ff'); circ(6, len / 2 - 10, 5, '#7fe8ff'); ctx.restore(); }
+    if (k >= 3) { ctx.strokeStyle = '#8ff0ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-8, -len / 2 + 18); ctx.lineTo(-15, -len / 2 + 8); ctx.lineTo(-9, -len / 2 + 4); ctx.moveTo(9, len / 2 - 22); ctx.lineTo(15, len / 2 - 30); ctx.lineTo(10, len / 2 - 34); ctx.stroke(); }
+    if (k >= 4 && fxLevel > 0.05) { for (let i = 0; i < 3; i++) { ctx.save(); ctx.globalAlpha = 0.28 - i * 0.07; ctx.translate((i + 1) * -flip * 7, 0); rr(-4.5, -len / 2, 9, len, 4.5); fillStroke('#fff2a8', null); ctx.restore(); } }
+    ctx.restore();
+    circ(0, 0, 5.5, '#ffe9d2', OUT, 2.2);
+    ctx.restore();
   }
 
   function drawRuyiStaff(k, flip, t, atk, o) {
@@ -1102,6 +1375,76 @@ const R = (function () {
   }
 
   /* ----------------------------------------------------------- monsters */
+  /* 고화질 보스 일러스트 렌더 + 보스 모션:
+     평상시 = 조용한 숨쉬기 / 예고(windup) = 들썩이며 기 모으기 / 돌진(charge) = 몸을 앞으로 기울이고 확대
+     / 공격 직후(recover) = 순간 확대 펄스 + 번쩍임 + 오라 확장 */
+  function drawBossSprite(m, t, kind) {
+    const img = bossImg[kind];
+    if (!img || !bossReady[kind]) return false;
+    const H = kind === 'suroKing' ? 120 : 106;
+    const W = H * (img.naturalWidth / img.naturalHeight);
+    const uid = m.uid || 0;
+    const st = m.stateT || 0, wd = m.windupDur || 0.5;
+    const state = m.state;
+    let sx = 1, sy = 1 + Math.sin(t * 1.7 + uid) * 0.016, ty = -Math.abs(Math.sin(t * 1.7 + uid)) * 1.5, rot = 0;
+    let glow = null, glowA = 0, extra = 0;
+    if (state === 'windup') {
+      const p = clamp(st / wd, 0, 1.15);
+      const gather = Math.min(1, p);
+      ty -= Math.sin(gather * Math.PI) * 7 + Math.abs(Math.sin(t * 30)) * 2.2 * gather;
+      sx = 1 + 0.05 * gather + Math.sin(t * 32) * 0.012 * gather;
+      sy = 1 + 0.04 * gather;
+      rot = -0.035 * gather;
+      glow = kind === 'suroKing' ? '125,242,208' : '255,80,80'; glowA = 0.35 + 0.4 * gather;
+      extra = gather;
+    } else if (state === 'charge') {
+      const cp = clamp(st / (m.chargeDur || 0.42), 0, 1);
+      rot = -0.16; sx = 1.14 - cp * 0.08; sy = 0.92;
+      glow = kind === 'suroKing' ? '125,242,208' : '255,70,90'; glowA = 0.55;
+    } else if (state === 'recover') {
+      const rp = clamp(st / 0.5, 0, 1);
+      const pulse = Math.max(0, 1 - rp);
+      sx = 1 + pulse * 0.08; sy = 1 + pulse * 0.08;
+      glow = kind === 'suroKing' ? '125,242,208' : '255,70,90'; glowA = 0.28 + pulse * 0.45;
+      extra = pulse;
+    }
+    if ((m.phase || 1) >= 4) { glow = '255,90,60'; glowA = Math.max(glowA, 0.4); }
+    if (glow && fxLevel > 0.02) {
+      const ga = glowA * fxLevel;
+      ctx.save();
+      const rad = H * (0.72 + extra * 0.35);
+      const g = ctx.createRadialGradient(0, -H * 0.5, H * 0.1, 0, -H * 0.5, rad);
+      g.addColorStop(0, 'rgba(' + glow + ',' + (0.55 * ga).toFixed(3) + ')');
+      g.addColorStop(0.6, 'rgba(' + glow + ',' + (0.25 * ga).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(' + glow + ',0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, -H * 0.45, rad, rad * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(' + glow + ',' + (0.75 * ga).toFixed(3) + ')'; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.ellipse(0, -H * 0.48, rad * 0.82, rad * 0.82, 0, 0, Math.PI * 2); ctx.stroke();
+      if (state === 'windup' || state === 'recover') {
+        for (let i = 0; i < 6; i++) {
+          const a = t * 3.2 + i * 1.05;
+          const rr2 = state === 'windup' ? rad * (1.05 - ((extra * 0.7 + i * 0.05) % 0.75)) : rad * (0.55 + (extra ? (1 - extra) : 0) * 0.5);
+          const fx = Math.cos(a) * rr2, fy = -H * 0.5 + Math.sin(a) * rr2 * 0.85;
+          ctx.save(); ctx.globalAlpha = state === 'windup' ? 0.85 : 0.5 * extra;
+          star4(fx, fy, 4 + (i % 2) * 2, a, kind === 'suroKing' ? '#b8fff0' : '#ffb090', null);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(0, ty);
+    if (rot) ctx.rotate(rot);
+    ctx.scale(sx, sy);
+    ctx.drawImage(img, -W / 2, -H, W, H);
+    if (m.hitFlash > 0) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(0.75, m.hitFlash * 3);
+      ctx.drawImage(img, -W / 2, -H, W, H); ctx.restore();
+    }
+    ctx.restore();
+    return true;
+  }
+
   function drawMonster(m, t) {
     const def = m.def;
     ctx.save();
@@ -1127,7 +1470,9 @@ const R = (function () {
     const kind = def.kind;
     const body = def.body, accent = def.accent;
 
-    if (kind === 'mole') {
+    const drewBossSprite = (kind === 'suroKing' || kind === 'gosanLord') && drawBossSprite(m, t, kind);
+    if (drewBossSprite) { /* 고화질 보스 일러스트 렌더 완료 */
+    } else if (kind === 'mole') {
       ell(0, -22 + bob, 34, 28, body, OUT, 4);
       ell(0, -14 + bob, 22, 16, shade(body, 0.2), null);
       // dirt mound
@@ -1381,8 +1726,8 @@ const R = (function () {
       circ(-10, -32, 4, '#fff'); circ(10, -32, 4, '#fff');
     }
 
-    // hit flash overlay
-    if (m.hitFlash > 0) {
+    // hit flash overlay (이미지 보스는 스프라이트 자체 번쩍임 사용)
+    if (m.hitFlash > 0 && !((kind === 'suroKing' || kind === 'gosanLord') && bossReady[kind])) {
       ctx.globalAlpha = Math.min(0.75, m.hitFlash * 3);
       ctx.beginPath(); ctx.ellipse(0, -44 * sc / sc, 52, 60, 0, 0, Math.PI * 2);
       ctx.fillStyle = '#fff'; ctx.fill();
@@ -1394,7 +1739,8 @@ const R = (function () {
 
     // ---- name + hp bar
     const isPvpT = def.tier === 'pvp';
-    const top = m.y - 92 * def.scale - (def.tier === 'boss' ? 70 : isPvpT ? 30 : def.tier === 'elite' ? 22 : 12);
+    const spriteBoss = (def.kind === 'suroKing' || def.kind === 'gosanLord') && bossReady[def.kind];
+    const top = spriteBoss ? (m.y - (def.kind === 'suroKing' ? 120 : 106) * def.scale - 30) : (m.y - 92 * def.scale - (def.tier === 'boss' ? 70 : isPvpT ? 30 : def.tier === 'elite' ? 22 : 12));
     const label = (isPvpT ? '' : 'Lv.' + m.level + ' ') + def.name;
     const size = def.tier === 'boss' ? 26 : (def.tier === 'elite' || isPvpT) ? 21 : 18;
     txt(label, m.x, top, size, def.tier === 'boss' ? '#ffd0d8' : (isPvpT ? '#ffd0e8' : '#fff'), OUT, 'center', 6);
@@ -2180,6 +2526,7 @@ const R = (function () {
         const p = v.player;
         // enemy attack telegraphs under player? drawn in effects
         if (p.invulnT > 0 && Math.floor(t * 20) % 2 === 0) ctx.globalAlpha = 0.55;
+        if (p.doge) drawDogeAura(p.x, p.y, t, 1);
         drawChibi(p.node, p.x, p.y, p.dir, t, {
           moving: p.moving, stage: p.stage, attack: p.attackAnim > 0 ? 1 - p.attackAnim / p.attackDur : 0,
           colors: p.hurtT > 0 ? { skin: '#ffb0b0', hair: '#3a2a20' } : null,
@@ -2223,6 +2570,7 @@ const R = (function () {
       ctx.restore();
     }
     if (p.caracal) drawCaracalOrbit(p.x, p.y, p.dir, t, 1);
+    if (p.doge) drawDogeOrbit(p.x, p.y, p.dir, t, 1);
     txt(p.node.name, p.x, p.y - 108, 17, p.node.color, OUT, 'center', 5);
     txt(p.name, p.x, p.y - 90, 19, '#fff', OUT, 'center', 5.5);
 
@@ -2253,7 +2601,7 @@ const R = (function () {
   }
 
   return {
-    setup: setup, resize: resize, render: render, previewJob: previewJob, previewPet: previewPet, setFx: setFx, drawZoneMap: drawZoneMap, drawWorldMap: drawWorldMap, drawCaracalOrbit: drawCaracalOrbit, get caracalReady() { return caracalReady; },
+    setup: setup, resize: resize, render: render, previewJob: previewJob, previewPet: previewPet, setFx: setFx, drawZoneMap: drawZoneMap, drawWorldMap: drawWorldMap, drawCaracalOrbit: drawCaracalOrbit, drawDogeAura: drawDogeAura, drawDogeOrbit: drawDogeOrbit, get caracalReady() { return caracalReady; }, get dogeReady() { return dogeReady; }, get bossReady() { return bossReady; },
     get scale() { return scale; }, get viewW() { return viewW; }, get viewH() { return viewH; },
     worldToScreen: function (x, y) { return { x: (x - camX) * scale, y: (y - camY) * scale }; },
     screenToWorld: function (x, y) { return { x: x / scale + camX, y: y / scale + camY }; },

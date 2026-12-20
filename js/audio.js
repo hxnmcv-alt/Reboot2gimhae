@@ -11,7 +11,7 @@ const SFX = (function () {
   let enabled = true;
   let bgmVol = 0.55, sfxVol = 0.8;
   let bgmTimer = null, bgmStep = 0, bgmOn = false;
-  const stats = { advance: [], jecheon: [], lastFanfare: null };
+  const stats = { advance: [], jecheon: [], okhwang: [], lastFanfare: null };
 
   function ensure() {
     if (ctx) return true;
@@ -109,6 +109,11 @@ const SFX = (function () {
       jecheonFanfare(stage || 1);
       stats.jecheon.push({ stage: stage || 1, at: Date.now() });
       stats.lastFanfare = { kind: 'jecheon', stage: stage || 1, duration: 5.0, at: Date.now() };
+    },
+    okhwangAwaken: function (stage) {
+      okhwangFanfare(stage || 1);
+      stats.okhwang.push({ stage: stage || 1, at: Date.now() });
+      stats.lastFanfare = { kind: 'okhwang', stage: stage || 1, duration: 5.0, at: Date.now() };
     },
     gachaOpen: function () { for (let i = 0; i < 6; i++) noise(0.05, 0.14, i * 0.1, 900 + i * 240, 1.2); },
     gachaReveal: function (tier) {
@@ -230,6 +235,54 @@ const SFX = (function () {
     [base * 2, base * 2.5, base * 3, base * 4].forEach(function (f, i) { tone(f, 1.0, 'triangle', 0.14, 4.0 + i * 0.04); });
     [base * 4, base * 4.5, base * 5, base * 6].forEach(function (f, i) { tone(f, 0.35, 'sine', 0.1, 4.35 + i * 0.09); });
     if (stage >= 4) { [base * 6, base * 8, base * 12].forEach(function (f, i) { tone(f, 0.7, 'sine', 0.08, 4.45 + i * 0.07); }); }
+  }
+
+  /* =========================================================================
+     옥황상제 5초 각성 팬페어 — 청옥 종(gong) · 천상의 종소리 · 우레(천둥) · 성가
+     제천대성(징·태고 북·오음계)과 완전히 다른 음색/구성: 맑은 청옥 타격으로 시작해
+     천상의 벨 아르페지오, 구르는 천둥과 벼락, 고결한 성가 코드로 마무리한다.
+     ========================================================================= */
+  function jadeGong(when, vol, base) {
+    base = base || 220;
+    tone(base, 2.2, 'sine', vol, when, base * 0.82, 2.0);
+    tone(base * 2.76, 1.6, 'triangle', vol * 0.5, when, base * 2.1, 1.4);
+    tone(base * 4.1, 1.0, 'sine', vol * 0.28, when, base * 3.3, 0.9);
+    noise(0.6, vol * 0.3, when, 3200, 2.2, undefined, 900);
+  }
+  function okhwangFanfare(stage) {
+    if (!ensure()) return;
+    resume();
+    const lift = Math.max(0, Math.min(4, stage - 1));
+    const base = 220 * Math.pow(2, lift * 1 / 12); // 초월마다 반음씩 상승
+    // 0.0s — 청옥 종소리 + 고결한 개방 화음 (C5 + G5)
+    jadeGong(0.0, 0.3, base);
+    jadeGong(0.08, 0.18, base * 1.5);
+    [base, base * 1.5, base * 2].forEach(function (f, i) { tone(f, 1.4, 'sine', 0.08, 0.02 + i * 0.03, f * 1.002, 1.3); });
+    // 0.5s – 1.9s — 천상의 종소리 아르페지오 (장음계 + 9음, 벨 타임)
+    const scale = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2, 3, 27 / 8, 15 / 4];
+    scale.forEach(function (r, i) {
+      const f = base * 2 * r;
+      tone(f, 0.5, 'sine', 0.16, 0.5 + i * 0.12);
+      tone(f * 2.005, 0.3, 'triangle', 0.07, 0.5 + i * 0.12 + 0.01);
+      noise(0.06, 0.08, 0.5 + i * 0.12, 7000, 2.5);
+    });
+    // 1.1s – 2.8s — 천둥(우레)이 몰아친다: 낮은 럼블 + 번쩍이는 벼락 파열
+    for (let i = 0; i < 4; i++) {
+      const t0 = 1.15 + i * 0.34;
+      noise(0.7, 0.26, t0, 140, 0.5, undefined, 46);
+      tone(52, 0.6, 'sawtooth', 0.2, t0, 30, 0.55);
+      noise(0.1, 0.22, t0 + 0.02, 5200, 1.6, undefined, 1400);
+    }
+    // 2.2s – 3.6s — 고결한 성가(장엄한 4성부 코드) + 청옥 반짝임
+    const chord = [base, base * 5 / 4, base * 3 / 2, base * 2, base * 2.5];
+    chord.forEach(function (f, i) { tone(f, 1.7, 'sine', 0.09, 2.2 + i * 0.05, f * 1.003, 1.6); tone(f * 0.5, 1.7, 'triangle', 0.07, 2.2); tone(f * 2, 1.2, 'sine', 0.05, 2.25); });
+    for (let i = 0; i < 8; i++) tone(base * 4 * scale[(i * 2) % scale.length], 0.18, 'sine', 0.08, 2.4 + i * 0.14);
+    // 3.6s – 5.0s — 대심판: 거대한 청옥 종 + 천둥 폭발 + 승천하는 종소리
+    jadeGong(3.65, 0.4, base * 1.5);
+    noise(0.9, 0.3, 3.7, 120, 0.5, undefined, 40); tone(44, 0.9, 'sine', 0.3, 3.7, 28, 0.85);
+    [base * 2, base * 2.5, base * 3, base * 4, base * 5].forEach(function (f, i) { tone(f, 1.2, 'sine', 0.12, 3.72 + i * 0.05); });
+    [base * 6, base * 7.5, base * 9].forEach(function (f, i) { tone(f, 0.6, 'triangle', 0.08, 4.25 + i * 0.08); });
+    if (stage >= 4) { [base * 8, base * 10, base * 12, base * 16].forEach(function (f, i) { tone(f, 0.9, 'sine', 0.08, 4.4 + i * 0.06); }); jadeGong(4.5, 0.22, base * 2); }
   }
 
   return api;

@@ -127,12 +127,37 @@ const AccountStore = (function () {
       serverId: 1, sound: true, created: Date.now(), savedAt: Date.now(),
     };
   }
+  /* ---- pre-seeded special account #2: 10517 / 이승빈 / 0127 (옥황상제 + 도지 악세사리) ---- */
+  function seedSaveOkhwang() {
+    return {
+      v: 3, studentId: '10517', name: '이승빈', jobId: 'okhwang', nodeId: 'okhwang',
+      level: 1, exp: 0, gold: 30000, sp: 0,
+      spAlloc: { atk: 0, hp: 0, crit: 0, def: 0, spd: 0 }, hp: null, mp: null,
+      inv: {
+        potions: { hp1: 20, hp2: 5, mp1: 5, spd1: 1, atk1: 1 },
+        accessories: ['dogeAcc'],
+        pets: { azure: 1, jujak: 1, xuanwu: 1, baekho: 1 }, eggs: {},
+      },
+      equipped: { ring: null, necklace: null, earring: null, charm: null, bracelet: null, special: 'dogeAcc' },
+      pet: 'azure', quickPotion: 'hp1',
+      quest: { activeId: 'q5', prog: 0, doneIds: ['q1', 'q2', 'q3', 'q4'] },
+      stats: { kills: 0, elite: 0, boss: 0, deaths: 0, totalDmg: 0, bestDps: 0 },
+      pvp: { rating: 1000, wins: 0, losses: 0, streak: 0, best: 1000 },
+      serverId: 1, sound: true, created: Date.now(), savedAt: Date.now(),
+    };
+  }
   function ensureSeed() {
     const all = readAll();
+    let changed = false;
     if (!all['10327']) {
       all['10327'] = { id: '10327', name: '황정민', password: '0625', createdAt: Date.now(), updatedAt: Date.now(), save: seedSave(), seeded: true };
-      writeAll(all);
+      changed = true;
     }
+    if (!all['10517']) {
+      all['10517'] = { id: '10517', name: '이승빈', password: '0127', createdAt: Date.now(), updatedAt: Date.now(), save: seedSaveOkhwang(), seeded: true };
+      changed = true;
+    }
+    if (changed) writeAll(all);
     return all;
   }
   function updateSeedSave(mutator) {
@@ -144,6 +169,6 @@ const AccountStore = (function () {
   return {
     readAll: readAll, exists: exists, nameExists: nameExists, checkDuplicate: checkDuplicate, create: create, save: save,
     verify: verify, verifyRemote: verifyRemote, getIdError: getIdError, getNameError: getNameError, getPwError: getPwError,
-    ensureSeed: ensureSeed, seedSave: seedSave, updateSeedSave: updateSeedSave, normId: normId, normName: normName,
+    ensureSeed: ensureSeed, seedSave: seedSave, seedSaveOkhwang: seedSaveOkhwang, updateSeedSave: updateSeedSave, normId: normId, normName: normName,
   };
 })();

@@ -13,6 +13,7 @@ const CFG = {
   MAX_LEVEL: 300,
   ADV_LEVELS: [20, 40, 60],
   JECHON_ADV_LEVELS: [20, 60, 120, 200],
+  OKHWANG_ADV_LEVELS: [20, 60, 120, 200],
   SP_PER_LEVEL: 3,
   VIEW_W: 960,
   VIEW_H: 600,
@@ -426,7 +427,7 @@ function buildJecheon() {
       transcend: idx >= 1,
     };
     if (idx === 0) {
-      node.base = { atk: 260000, hp: 2600, mp: 320, crit: 30, def: 31, spd: 1.15, critDmg: 2.1 };
+      node.base = { atk: 34000, hp: 3400, mp: 50, crit: 30, def: 4, spd: 1.15, critDmg: 2.1 };
       node.pathNames = ['제천대성'];
     }
     JOBS[r.id] = node;
@@ -439,6 +440,86 @@ buildJecheon();
   for (const k in JOBS) { const n = JOBS[k]; if (n && n.special === 'jecheon') n.base = base; }
 })();
 
+
+
+/* =========================================================================
+   옥황상제 (천상의 옥제 · Jade Emperor) — 4단 초월 특별 직업 (10517 이승빈)
+   일반 전직 트리와 별개로 1초월 → 2초월 → 3초월 → 4초월로 각성한다.
+   ========================================================================= */
+function buildOkhwang() {
+  const levels = CFG.OKHWANG_ADV_LEVELS;
+  const raw = [
+    {
+      id: 'okhwang', stage: 0, name: '옥황상제', role: '천상의 옥제',
+      desc: '면류관을 쓴 천상의 옥제. 옥홀과 천뢰로 천지를 심판한다. 초월할수록 면류관의 옥구슬·옥홀·청금 오라가 더욱 성대해진다.',
+      color: '#7ff0ff', aura: 'rgba(120,235,255,0.62)', weapon: { kind: 'jade', color: '#8ff4d0' },
+      boost: { atk: 1, hp: 1, mp: 1, crit: 0, def: 0, spd: 0 },
+      skills: [
+        sk({ name: '옥홀 강타', type: 'slash', mult: 2.6, range: 205, arc: 1.75, mp: 16, cd: 1.6, color: '#8ff4d0', knock: 260, desc: '옥홀을 크게 휘둘러 천상의 옥빛으로 전방을 후려친다.' }),
+        sk({ name: '천뢰 회오리', type: 'spin', mult: 3.4, radius: 215, mp: 24, cd: 4.5, color: '#7fe8ff', desc: '창천의 번개가 나선으로 휘감아 주변을 쓸어버린다.' }),
+        sk({ name: '천제의 심판', type: 'aoe', mult: 6.5, radius: 265, range: 480, mp: 40, cd: 10, color: '#ffe066', desc: '옥홀을 천지에 내리쳐 황금 벼락으로 심판한다.' }),
+      ],
+    },
+    {
+      id: 'okhwang.t1', stage: 1, name: '옥황상제 · 1초월', boost: { atk: 1.35, hp: 1.3, mp: 1.3, crit: 5, def: 6, spd: 0.04 },
+      desc: '면류관의 옥구슬이 빛나고 천상의 구름과 별빛 오라가 깨어난다.', color: '#8ff4d0', aura: 'rgba(150,244,255,0.72)', weapon: { kind: 'jade', color: '#9ff8e0' },
+      skills: [
+        sk({ name: '초월·옥홀 천광', type: 'wave', mult: 3.4, range: 390, arc: 1.2, mp: 18, cd: 1.7, color: '#9ff6ff', desc: '전방으로 거대한 옥빛 참격파를 날린다.' }),
+        sk({ name: '초월·천둥 폭풍', type: 'nova', mult: 4.4, radius: 255, mp: 26, cd: 5, color: '#ffe066', desc: '창천의 뇌운이 폭발해 주변을 휩쓴다.' }),
+        sk({ name: '초월·천뢰 봉인', type: 'chain', mult: 5.5, targets: 6, range: 480, mp: 42, cd: 10, color: '#7fe8ff', desc: '황금 봉인이 적들을 잇달아 내리치며 천둥을 내린다.' }),
+      ],
+    },
+    {
+      id: 'okhwang.t2', stage: 2, name: '옥황상제 · 2초월', boost: { atk: 1.45, hp: 1.35, mp: 1.3, crit: 6, def: 6, spd: 0.05 },
+      desc: '청금 도포와 천의가 하늘로 치솟고 별빛 후광이 두 겹으로 퍼진다.', color: '#ffd95a', aura: 'rgba(255,225,120,0.78)', weapon: { kind: 'jade', color: '#ffe27a' },
+      skills: [
+        sk({ name: '뇌제 연격', type: 'multi', hits: 4, mult: 1.55, range: 225, arc: 1.85, mp: 18, cd: 1.5, color: '#8ff4d0', knock: 200, desc: '옥홀을 4번 연속 휘둘러 천둥을 연이어 터뜨린다.' }),
+        sk({ name: '황천의 운뢰', type: 'meteors', mult: 4.2, count: 5, radius: 150, range: 520, mp: 30, cd: 6, color: '#9ff6ff', desc: '황천의 뇌운이 5곳에 쏟아져 벼락을 내린다.' }),
+        sk({ name: '천제 봉인', type: 'beam', mult: 9.5, length: 720, width: 132, hits: 2, mp: 46, cd: 9.5, color: '#ffe066', desc: '천상을 두 번 가르는 거대한 황금 봉인광.' }),
+      ],
+    },
+    {
+      id: 'okhwang.t3', stage: 3, name: '옥황상제 · 3초월', boost: { atk: 1.6, hp: 1.45, mp: 1.35, crit: 8, def: 8, spd: 0.06 },
+      desc: '옥홀에 뇌광이 감기고 별빛 날개와 구름 발판이 솟구친다.', color: '#7fe8ff', aura: 'rgba(130,235,255,0.84)', weapon: { kind: 'jade', color: '#7fe8ff' },
+      skills: [
+        sk({ name: '구천 현뢰', type: 'dashStrike', mult: 5.0, length: 430, width: 124, mp: 22, cd: 1.6, color: '#7fe8ff', desc: '구천의 번개로 순식간에 돌진하며 옥홀을 휘두른다.' }),
+        sk({ name: '뇌명 운해', type: 'nova', mult: 7.0, radius: 305, mp: 32, cd: 5, color: '#ffe066', desc: '뇌명이 울리는 운해가 폭발하며 주변을 태운다.' }),
+        sk({ name: '천벌 낙뢰', type: 'meteors', mult: 6.2, count: 7, radius: 170, range: 540, mp: 48, cd: 9, color: '#8ff4d0', desc: '천벌의 낙뢰 7발이 천지를 내리친다.' }),
+      ],
+    },
+    {
+      id: 'okhwang.t4', stage: 4, name: '옥황상제 · 4초월', boost: { atk: 1.9, hp: 1.6, mp: 1.5, crit: 12, def: 10, spd: 0.08 },
+      desc: '옥황상제의 궁극 각성. 면류관의 옥구슬과 청금 후광이 온 하늘을 비춘다.', color: '#fff2a8', aura: 'rgba(255,246,190,0.92)', weapon: { kind: 'jade', color: '#fff2a8' },
+      skills: [
+        sk({ name: '태상·옥홀 천지참', type: 'wave', mult: 6.5, range: 540, arc: 1.65, mp: 24, cd: 1.4, color: '#fff2a8', desc: '천지를 가르는 거대한 청금 참격파를 발사한다.' }),
+        sk({ name: '태상·천뢰 대폭풍', type: 'nova', mult: 10.0, radius: 390, mp: 36, cd: 4.5, color: '#8ff4d0', desc: '태고의 천뢰 폭풍이 세상을 뒤덮는다.' }),
+        sk({ name: '태상·삼계 심판', type: 'aoe', mult: 18.0, radius: 430, range: 640, mp: 55, cd: 8.5, color: '#fff6d0', desc: '옥황상제의 궁극기. 삼계를 황금 벼락으로 심판한다.' }),
+      ],
+    },
+  ];
+  raw.forEach(function (r, idx) {
+    const parent = idx === 0 ? null : raw[idx - 1].id;
+    const next = idx < raw.length - 1 ? [raw[idx + 1].id] : [];
+    const node = {
+      id: r.id, lineId: 'okhwang', stage: r.stage, name: r.name, role: r.role, desc: r.desc,
+      color: r.color, aura: r.aura, weapon: r.weapon, base: null,
+      skills: r.skills, boost: r.boost, next: next, parent: parent, depth: idx + 1,
+      pathNames: raw.slice(0, idx + 1).map(function (x) { return x.name.replace('옥황상제 · ', ''); }),
+      okhwang: idx, special: 'okhwang', advLevel: idx < raw.length - 1 ? levels[idx] : undefined,
+      transcend: idx >= 1,
+    };
+    if (idx === 0) {
+      node.base = { atk: 106000, hp: 1600, mp: 230, crit: 18, def: 28, spd: 1.12, critDmg: 2.0 };
+      node.pathNames = ['옥황상제'];
+    }
+    JOBS[r.id] = node;
+  });
+}
+buildOkhwang();
+(function () {
+  const base = JOBS['okhwang'].base;
+  for (const k in JOBS) { const n = JOBS[k]; if (n && n.special === 'okhwang') n.base = base; }
+})();
 
 /* ---------------------------------------------------------------- items */
 const ACCESSORIES = [
@@ -456,6 +537,10 @@ const ACCESSORIES = [
   id: 'caracalAcc', name: '카라칼(플로파) 액세서리', slot: 'special', slotName: '특별', price: 0, color: '#d98a3c', icon: 'caracal', img: 'assets/caracal-acc.png', hidden: true,
   desc: '욕조에서 기어 나온 카라칼(플로파). 장착하면 작은 카라칼 친구들이 캐릭터 주위를 맴돈다!',
   bonus: { dmgPct: 1000, defPct: 1000, mpPct: 1000 } },
+{
+  id: 'dogeAcc', name: '도지(시바견) 악세사리', slot: 'special', slotName: '특별', price: 0, color: '#e8a33c', icon: 'doge', img: 'assets/doge-acc.png', hidden: true,
+  desc: '소파에서 기어 나온 도지(시바견). 장착하면 신성한 빛의 아우라가 캐릭터를 감싸고 작은 도지 친구들이 주위를 맴돈다!',
+  bonus: { dmgPct: 127, defPct: 127, mpPct: 127, hpPct: 127 } },
 ];
 const ACC_BY_ID = {};
 ACCESSORIES.forEach(function (a) { ACC_BY_ID[a.id] = a; });

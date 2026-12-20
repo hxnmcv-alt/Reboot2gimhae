@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141226">
-  <meta name="description" content="리부트 김해: 각성 v3 — 실시간 액션 RPG. Lv.300, 제천대성 4단 초월, 사신수 펫, PVP 온라인 아레나, 김수로왕·김해구산중학교 최종 보스!">
-  <title>리부트 김해: 각성 v3 — 실시간 액션 RPG</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <meta name="description" content="리부트 김해: 각성 v4 — 실시간 액션 RPG. Lv.300, 제천대성·옥황상제 4단 초월, 도지·카라칼 악세사리, 사신수 펫, PVP 온라인 아레나, 김수로왕·김해구산중학교 최종 보스!">
+  <title>리부트 김해: 각성 v4 — 실시간 액션 RPG</title>
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body data-screen="title" data-orient="portrait">
   <canvas id="game" aria-label="리부트 김해: 각성 게임 화면"></canvas>
@@ -101,28 +101,34 @@
   <div id="deathFx" class="hidden"><div class="death-txt">쓰러졌다…</div><div class="death-sub">김해 수련광장에서 다시 일어난다</div></div>
 
   <!-- ============================== 타이틀 ============================== -->
-  <div id="screenTitle" class="screen">
+  <div id="screenTitle" class="screen title-screen">
+    <div class="title-rays" aria-hidden="true"></div>
     <div class="title-inner">
-      <div class="title-badge">실시간 액션 RPG · v3 대규모 업데이트</div>
+      <div class="title-crown" aria-hidden="true">✦ ⚜ ✦</div>
+      <div class="title-badge">👑 실시간 액션 RPG · v4 대규모 업데이트</div>
       <h1 class="logo"><span class="l1">리부트</span> <span class="l2">김해</span><em class="l3">각성</em></h1>
-      <p class="title-sub">학번 계정으로 이어서 플레이! 김해에서 펼쳐지는 천상의 원숭이 왕 전설!</p>
+      <div class="title-rule" aria-hidden="true"><i></i>✦<i></i></div>
+      <p class="title-sub">학번 계정으로 이어서 플레이! 김해에서 펼쳐지는 제천대성 · 옥황상제의 천상 전설!</p>
       <div class="title-feats">
-        <span>⚔ 실시간 전투</span><span>🌟 최고 Lv.300</span><span>🐵 제천대성 4초월</span><span>🐾 사신수 4종</span><span>🏟 PVP 아레나</span><span>🏫 구산중 최종 보스</span>
+        <span>⚔ 실시간 전투</span><span>🌟 최고 Lv.300</span><span>🐵 제천대성 4초월</span><span>👑 옥황상제 4초월</span><span>🐶 도지 &amp; 🐱 카라칼</span><span>🐾 사신수 4종</span><span>🏟 PVP 아레나</span><span>🏫 구산중 최종 보스</span>
       </div>
-      <div id="titleRecent" class="title-account hidden"></div>
-      <div class="title-btns">
-        <button type="button" id="btnContinue" class="big-btn primary">📂 이어하기</button>
-        <button type="button" id="btnNewStart" class="big-btn gold">✨ 새로 시작하기</button>
-        <button type="button" id="btnTitleHelp" class="big-btn ghost">조작 방법</button>
+      <div class="title-btns-card">
+        <div id="titleRecent" class="title-account hidden"></div>
+        <div class="title-btns">
+          <button type="button" id="btnContinue" class="big-btn primary">📂 이어하기</button>
+          <button type="button" id="btnNewStart" class="big-btn gold">✨ 새로 시작하기</button>
+          <button type="button" id="btnTitleHelp" class="big-btn ghost">🎮 조작 방법</button>
+        </div>
       </div>
-      <p class="title-foot">모든 그래픽 · 사운드 · 코드를 직접 만든 오리지널 게임 · GitHub Pages</p>
+      <p class="title-foot">✦ 모든 그래픽 · 사운드 · 코드를 직접 만든 오리지널 게임 · GitHub Pages ✦</p>
     </div>
   </div>
 
   <!-- ============================== 이어하기 ============================== -->
-  <div id="screenLogin" class="screen hidden">
+  <div id="screenLogin" class="screen login-screen hidden">
     <div class="panel narrow" id="loginBox">
       <div class="panel-head"><h2>📂 이어하기</h2><button type="button" class="x-btn" id="btnLoginBack">✕</button></div>
+      <div class="login-emblem" aria-hidden="true">✦ ⚜ ✦</div>
       <div class="form-body">
         <p class="form-lead">학번 · 이름 · 비밀번호를 입력하면 해당 계정의 저장 데이터를 그대로 불러옵니다.</p>
         <label class="field-label" for="inpLoginId">학번</label>
@@ -133,7 +139,11 @@
         <input id="inpLoginPw" class="txt-inp" type="password" maxlength="20" placeholder="비밀번호" autocomplete="off">
         <div id="loginError" class="login-error"></div>
         <div class="panel-foot inline"><button type="button" id="btnLoginGo" class="big-btn primary">📂 이어하기</button></div>
-        <p class="form-hint">💡 특별 계정: 학번 <b>10327</b> / 이름 <b>황정민</b> / 비밀번호 <b>0625</b> — 제천대성 &amp; 카라칼 액세서리!</p>
+        <div class="form-hint special-hint">
+          <div class="sh-title">💡 특별 계정</div>
+          <div class="sh-row"><span class="sh-badge jecheon">🐵</span><span><b>10327</b> / <b>황정민</b> / <b>0625</b> — 제천대성 · 카라칼 액세서리 (+1000%)</span></div>
+          <div class="sh-row"><span class="sh-badge okhwang">👑</span><span><b>10517</b> / <b>이승빈</b> / <b>0127</b> — 옥황상제 · 도지 액세서리 (+127%)</span></div>
+        </div>
       </div>
     </div>
   </div>
@@ -350,16 +360,17 @@
       <div class="help-tips">
         <p>🏯 <b>세이프존</b> 김해 수련광장: 허수아비 DPS 측정, 악세사리·물약·펫 상점, 5개 포탈(일반·엘리트·수로왕릉·PVP 아레나·김해구산중학교).</p>
         <p>⚡ <b>전직</b> Lv.20·40·60, 최고 레벨 <b>Lv.300</b>. 직업마다 전용 전직 팬페어가 울려 퍼집니다.</p>
-        <p>🐵 <b>제천대성</b>(특별 계정 전용): Lv.20·60·120·200에 <b>1~4초월</b>! 초월마다 금고아·여의봉·도복·구름/불꽃 오라가 더 화려해지고 5초 각성 팬페어가 재생됩니다.</p>
+        <p>🐵 <b>제천대성</b>(특별 계정 10327 전용): Lv.20·60·120·200에 <b>1~4초월</b>! 초월마다 금고아·여의봉·도복·구름/불꽃 오라가 더 화려해지고 5초 각성 팬페어가 재생됩니다.</p>
+        <p>👑 <b>옥황상제</b>(특별 계정 10517 전용): Lv.20·60·120·200에 <b>1~4초월</b>! 면류관 옥구슬·옥홀·청금 도포·천상의 별빛/구름 오라가 성대해지며 전용 5초 각성 팬페어가 울려 퍼집니다.</p>
         <p>⚙ <b>설정</b>에서 BGM·효과음 볼륨, 이펙트 강도/켜기·끄기, 화면 모드(자동/세로/가로)를 바꿀 수 있어요.</p>
       </div>
     </div>
   </div>
 
-  <script src="js/data.js?v=4"></script>
-  <script src="js/accounts.js?v=4"></script>
-  <script src="js/audio.js?v=4"></script>
-  <script src="js/render.js?v=4"></script>
-  <script src="js/game.js?v=4"></script>
+  <script src="js/data.js?v=5"></script>
+  <script src="js/accounts.js?v=5"></script>
+  <script src="js/audio.js?v=5"></script>
+  <script src="js/render.js?v=5"></script>
+  <script src="js/game.js?v=5"></script>
 </body>
 </html>

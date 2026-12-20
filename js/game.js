@@ -156,6 +156,13 @@
   }
 
   /* ------------------------------------------------------- hero stats */
+  function specialLabel(node) { return node && node.special === 'okhwang' ? '옥황상제' : (node && node.special === 'jecheon' ? '제천대성' : ''); }
+  function specialStage(node) {
+    if (!node) return undefined;
+    if (node.special === 'okhwang') return node.okhwang || 0;
+    if (node.special === 'jecheon') return node.jechon || 0;
+    return undefined;
+  }
   function computeHero() {
     const acc = G.acc;
     if (!acc) return null;
@@ -166,7 +173,7 @@
     let cur = node, guard = 0;
     while (cur && guard < 8) { guard++; const b = cur.boost; atkM *= b.atk; hpM *= b.hp; mpM *= b.mp; critAdd += b.crit; defAdd += b.def; spdAdd += b.spd; cur = cur.parent ? JOBS[cur.parent] : null; }
     let atkPct = 0, hpPct = 0, spdPct = 0, critGear = 0, defGear = 0, defPct = 0, mpPct = 0;
-    let hasCaracal = false;
+    let hasCaracal = false, hasDoge = false;
     ACC_SLOTS.forEach(function (slot) {
       const id = acc.equipped[slot];
       if (id && ACC_BY_ID[id]) {
@@ -174,6 +181,7 @@
         atkPct += (b.atkPct || 0) + (b.dmgPct || 0); hpPct += b.hpPct || 0; critGear += b.crit || 0; defGear += b.def || 0; spdPct += b.spdPct || 0;
         defPct += b.defPct || 0; mpPct += b.mpPct || 0;
         if (id === 'caracalAcc') hasCaracal = true;
+        if (id === 'dogeAcc') hasDoge = true;
       }
     });
     let pet = { atkPct: 0, hpPct: 0, crit: 0, def: 0, spdPct: 0 };
@@ -186,9 +194,9 @@
     const crit = Math.round((base.crit + critAdd + sa.crit * 0.25 + critGear + pet.crit) * 10) / 10;
     const def = Math.round((base.def + defAdd + sa.def * 1.5 + defGear + pet.def) * (1 + defPct / 100));
     const spd = Math.min(2.5, base.spd + spdAdd + sa.spd * 0.004 + (spdPct + pet.spdPct) / 100);
-    const critDmg = base.critDmg + (node.stage >= 2 ? 0.15 : 0) + (node.jechon >= 1 ? node.jechon * 0.06 : 0) + (petDef && petDef.tier === 'myth' ? 0.15 : petDef && petDef.tier === 'legend' ? 0.08 : 0);
+    const critDmg = base.critDmg + (node.stage >= 2 ? 0.15 : 0) + ((specialStage(node) || 0) >= 1 ? (specialStage(node) || 0) * 0.06 : 0) + (petDef && petDef.tier === 'myth' ? 0.15 : petDef && petDef.tier === 'legend' ? 0.08 : 0);
     const atkSpeed = 1 + Math.max(0, spd - base.spd) * 1.0 + (node.stage >= 1 ? 0.06 * node.stage : 0);
-    const H = { node: node, petDef: petDef, atk: atk, hpMax: hpMax, mpMax: mpMax, crit: crit, def: def, spd: spd, critDmg: critDmg, atkSpeed: atkSpeed, moveSpeed: 226 * spd, caracal: hasCaracal };
+    const H = { node: node, petDef: petDef, atk: atk, hpMax: hpMax, mpMax: mpMax, crit: crit, def: def, spd: spd, critDmg: critDmg, atkSpeed: atkSpeed, moveSpeed: 226 * spd, caracal: hasCaracal, doge: hasDoge };
     if (acc.hp == null) acc.hp = hpMax;
     if (acc.mp == null) acc.mp = mpMax;
     acc.hp = clamp(acc.hp, 0, hpMax); acc.mp = clamp(acc.mp, 0, mpMax);
@@ -204,7 +212,7 @@
     let need;
     if (node.advLevel !== undefined) need = node.advLevel;
     else need = CFG.ADV_LEVELS[node.stage] !== undefined ? CFG.ADV_LEVELS[node.stage] : 60;
-    return { need: need, options: node.next.map(function (id) { return JOBS[id]; }), can: acc.level >= need, stage: node.stage + 1, jechon: node.jechon !== undefined };
+    return { need: need, options: node.next.map(function (id) { return JOBS[id]; }), can: acc.level >= need, stage: node.stage + 1, jechon: node.jechon !== undefined, special: node.special || null };
   }
 
   /* ------------------------------------------------------------ toasts */
@@ -600,7 +608,7 @@
       showLevelUpFx(acc.level);
       toast('🎉 레벨 업! <b>Lv.' + acc.level + '</b> · SP +' + (leveled * CFG.SP_PER_LEVEL), 'lvl', 2600);
       const ni = nextAdvInfo();
-      if (ni && ni.can) setTimeout(function () { toast(ni.jechon ? '🌟 제천대성 초월이 가능합니다! 캐릭터 창에서 초월하세요.' : '⚡ 전직이 가능합니다! 수련장 안내원 강산 또는 캐릭터 창에서 전직하세요.', 'gold', 3200); }, 1000);
+      if (ni && ni.can) setTimeout(function () { toast(ni.special ? '🌟 ' + specialLabel(JOBS[acc.nodeId]) + ' 초월이 가능합니다! 캐릭터 창에서 초월하세요.' : '⚡ 전직이 가능합니다. 수련장 안내원 강산 또는 캐릭터 창에서 전직하세요.', 'gold', 3200); }, 1000);
       syncSkillsHud(); saveAcc();
     }
   }
@@ -1438,12 +1446,12 @@
     let focusY = p.y;
     if (G.zoneKind === 'boss' || G.zoneKind === 'final' || G.zoneKind === 'pvp') {
       const b = G.enemies[0];
-      if (b && b.hp > 0) focusY = p.y * 0.42 + b.y * 0.58;
+      if (b && b.hp > 0) focusY = p.y * 0.1 + b.y * 0.9;
     }
     const ringFx = G.rings.map(function (r) { const pr = clamp((r.r - 24) / Math.max(1, r.maxR - 24), 0, 1); return { kind: 'ringShock', x: r.x, y: r.y, r: r.r, maxR: r.maxR, color: r.color, width: r.width, t: pr, dur: 1 }; });
     const view = {
       t: G.time, zone: G.zone, focusY: focusY,
-      player: { x: p.x, y: p.y, dir: p.dir, moving: p.moving, node: node, stage: node.stage, jechon: node.jechon, attackAnim: p.attackAnim, attackDur: p.attackDur, hurtT: p.hurtT, invulnT: p.invulnT, shield: p.shield, name: acc.name, caracal: !!H.caracal, facing: p.facing },
+      player: { x: p.x, y: p.y, dir: p.dir, moving: p.moving, node: node, stage: node.stage, jechon: node.jechon, attackAnim: p.attackAnim, attackDur: p.attackDur, hurtT: p.hurtT, invulnT: p.invulnT, shield: p.shield, name: acc.name, caracal: !!H.caracal, doge: !!H.doge, facing: p.facing },
       pet: G.pet.def ? { def: G.pet.def, x: G.pet.x, y: G.pet.y, dir: G.pet.dir } : null,
       enemies: G.enemies, dummies: G.dummies, adventurers: [],
       activePortal: G.activePortal, npcMarkers: computeNpcMarkers(),
@@ -1466,13 +1474,13 @@
     const be = $('btnE'); be.classList.toggle('locked', !sk[2]);
     if (sk[2]) { $('eIcon').textContent = '✨'; be.style.background = 'radial-gradient(circle at 35% 28%, #fff, ' + sk[2].color + ' 58%, #4a2a8a)'; }
     else { $('eIcon').textContent = '🔒'; be.style.background = ''; }
-    $('qIcon').textContent = sk[0] && sk[0].healPct ? '💫' : (node.jechon !== undefined ? '🪄' : '⚔');
+    $('qIcon').textContent = sk[0] && sk[0].healPct ? '💫' : (node.special === 'okhwang' ? '👑' : node.special === 'jecheon' ? '🪄' : '⚔');
     $('wIcon').textContent = sk[1] && sk[1].type === 'spin' ? '🌀' : sk[1] && sk[1].type === 'beam' ? '💠' : sk[1] && sk[1].type === 'nova' ? '🌟' : sk[1] && sk[1].type === 'uppercut' ? '👊' : sk[1] && sk[1].type === 'chain' ? '⚡' : sk[1] && sk[1].type === 'meteors' ? '☄' : sk[1] && sk[1].type === 'aoe' ? '💥' : sk[1] && sk[1].type === 'projectile' ? '🔥' : '⚔';
     if (sk[0]) $('btnQ').style.background = 'radial-gradient(circle at 35% 28%, #fff8d0, ' + sk[0].color + ' 60%, #8a4a10)';
     if (sk[1]) $('btnW').style.background = 'radial-gradient(circle at 35% 28%, #fff0f8, ' + sk[1].color + ' 60%, #6a1a4a)';
-    try { R.previewJob($('hudPortraitCv'), acc.nodeId, 0.6, { caracal: !!G.H.caracal }); } catch (e) { /* ignore */ }
+    try { R.previewJob($('hudPortraitCv'), acc.nodeId, 0.6, { caracal: !!G.H.caracal, doge: !!G.H.doge }); } catch (e) { /* ignore */ }
     let jt = node.name;
-    if (node.jechon !== undefined) jt = '제천대성' + (node.jechon > 0 ? ' · ' + node.jechon + '초월' : '');
+    if (node.special) { const ss = specialStage(node) || 0; jt = specialLabel(node) + (ss > 0 ? ' · ' + ss + '초월' : ''); }
     else if (node.stage >= 1) jt = node.name + ' (Lv.' + CFG.ADV_LEVELS[node.stage - 1] + ' 전직)';
     $('hudJob').textContent = jt;
   }
@@ -1514,6 +1522,7 @@
     if (now < G.buffs.spd.until) chips.push('<span class="buff-chip spd">💨 속도 +' + Math.round(G.buffs.spd.v * 100) + '% · ' + Math.ceil(G.buffs.spd.until - now) + '초</span>');
     if (p.shield > 0) chips.push('<span class="buff-chip shield">🛡 보호막 ' + fmtNum(p.shield) + '</span>');
     if (H.caracal) chips.push('<span class="buff-chip caracal">🐱 카라칼 +1000%</span>');
+    if (H.doge) chips.push('<span class="buff-chip caracal">🐶 도지 +127%</span>');
     const bh = chips.join(''); const bs = $('buffStrip'); if (bs.__h !== bh) { bs.__h = bh; bs.innerHTML = bh; }
     const q = QUEST_BY_ID[acc.quest.activeId];
     if (q) {
@@ -1526,7 +1535,7 @@
     const ni = nextAdvInfo(); const canAdv = ni && ni.can;
     $('advAlert').classList.toggle('hidden', !canAdv);
     $('btnChar').classList.toggle('alert', !!canAdv);
-    if (canAdv) setText($('advAlert'), (ni.jechon ? '🌟 제천대성 ' + ni.stage + '초월 가능! 눌러서 초월하기' : '⬆ Lv.' + ni.need + ' 전직 가능! 눌러서 전직하기'));
+    if (canAdv) setText($('advAlert'), (ni.special ? '🌟 ' + specialLabel(node) + ' ' + ni.stage + '초월 가능! 눌러서 초월하기' : '⬆ Lv.' + ni.need + ' 전직 가능! 눌러서 전직하기'));
     if (G.zoneKind === 'boss' || G.zoneKind === 'final' || G.zoneKind === 'pvp') {
       const b = G.enemies[0];
       if (b && b.hp > 0) {
@@ -1586,7 +1595,7 @@
       addOpt('닫기', '', closeDialogue);
       return;
     }
-    const q = QUEST_BY_ID[acc.quest.activeId]; const ni = nextAdvInfo(); const ready = q && acc.quest.prog >= q.goal; const lines = [];
+    const q = QUEST_BY_ID[acc.quest.activeId]; const ni = nextAdvInfo(); const ready = q && acc.quest.prog >= q.goal; const lines = []; const JOB_BY_NODE = JOBS[acc.nodeId];
     if (ready) {
       say('호오, <b>' + q.title + '</b>을(를) 해냈군요! 정말 대단해요, ' + esc(acc.name) + ' 모험가님!<br><span style="color:#a05a00">보상: ' + q.rewardText + '</span>');
       addOpt('🎁 보상 받기', 'gold', function () { claimQuest(); openDialogueFor(npc); });
@@ -1599,8 +1608,8 @@
         (q.type === 'killBoss' ? '<br><span style="color:#7a6a8a;font-size:13px">왼쪽 포탈 → 수로왕릉 제단(김수로왕)</span>' : '') +
         (q.type === 'killFinalBoss' ? '<br><span style="color:#7a6a8a;font-size:13px">남서쪽 붉은 포탈 → 김해구산중학교(극악)</span>' : ''));
     }
-    if (ni && ni.can) addOpt(ni.jechon ? '🌟 제천대성 ' + ni.stage + '초월하기 (Lv.' + ni.need + ' 달성!)' : '⚡ 전직하기 (Lv.' + ni.need + ' 달성!)', 'primary', function () { closeDialogue(); openAdvModal(); });
-    else if (ni) lines.push((ni.jechon ? '제천대성 ' + ni.stage + '초월' : '다음 전직') + '은 <b>Lv.' + ni.need + '</b>에 가능하답니다. (현재 Lv.' + acc.level + ')');
+    if (ni && ni.can) addOpt(ni.special ? '🌟 ' + specialLabel(JOB_BY_NODE) + ' ' + ni.stage + '초월하기 (Lv.' + ni.need + ' 달성!)' : '⚡ 전직하기 (Lv.' + ni.need + ' 달성!)', 'primary', function () { closeDialogue(); openAdvModal(); });
+    else if (ni) lines.push((ni.special ? specialLabel(JOB_BY_NODE) + ' ' + ni.stage + '초월' : '다음 전직') + '은 <b>Lv.' + ni.need + '</b>에 가능하답니다. (현재 Lv.' + acc.level + ')');
     if (!ready) addOpt('알겠습니다!', 'primary', closeDialogue);
     if (ni && ni.can) addOpt('닫기', '', closeDialogue);
     if (lines.length) $('dlgText').innerHTML += '<br><span style="color:#7a6a8a;font-size:13px">' + lines.join(' ') + '</span>';
@@ -1628,7 +1637,7 @@
   function openCharModal() { if (G.dead) return; SFX.click(); closeDialogue(); renderCharModal(); openModal('modalChar'); }
   function renderCharModal() {
     const acc = G.acc; const H = G.H; const node = H.node;
-    R.previewJob($('charPreviewCv'), acc.nodeId, G.time, { caracal: !!H.caracal });
+    R.previewJob($('charPreviewCv'), acc.nodeId, G.time, { caracal: !!H.caracal, doge: !!H.doge });
     $('charTitle').textContent = 'Lv.' + acc.level + ' ' + acc.name;
     $('charPath').textContent = node.pathNames.join(' → ');
     const cells = [
@@ -1637,7 +1646,8 @@
       ['이동속도', H.spd.toFixed(2) + 'x'], ['공격속도', H.atkSpeed.toFixed(2) + 'x'], ['펫', H.petDef ? H.petDef.name : '없음'],
     ];
     $('charSummary').innerHTML = cells.map(function (c) { return '<div class="stat-cell"><span class="sc-k">' + c[0] + '</span><span class="sc-v">' + c[1] + '</span></div>'; }).join('') +
-      (H.caracal ? '<div class="stat-cell caracal-cell" style="grid-column:1/-1"><span class="sc-k">🐱 특별 악세사리</span><span class="sc-v">카라칼(플로파) — 데미지 +1000% · 방어력 +1000% · MP +1000%</span></div>' : '');
+      (H.caracal ? '<div class="stat-cell caracal-cell" style="grid-column:1/-1"><span class="sc-k">🐱 특별 악세사리</span><span class="sc-v">카라칼(플로파) — 데미지 +1000% · 방어력 +1000% · MP +1000%</span></div>' : '') +
+      (H.doge ? '<div class="stat-cell caracal-cell" style="grid-column:1/-1"><span class="sc-k">🐶 특별 악세사리</span><span class="sc-v">도지(시바견) — 공격력 +127% · 방어력 +127% · MP +127% · 최대 HP +127%</span></div>' : '');
     $('charSp').textContent = acc.sp;
     const rows = [['atk', '공격력', 'SP 1당 공격력 +1%'], ['hp', '생명력', 'SP 1당 최대 HP +1.5%'], ['crit', '치명타', 'SP 1당 치명타 +0.25%'], ['def', '방어력', 'SP 1당 방어력 +1.5'], ['spd', '속도', 'SP 1당 이동속도 +0.4%']];
     $('spRows').innerHTML = rows.map(function (r) {
@@ -1649,16 +1659,16 @@
     });
     const ni = nextAdvInfo(); const box = $('advBox');
     if (!ni) {
-      box.innerHTML = node.jechon >= 4 ? '<h4>🌟 제천대성 4초월 완성</h4>천상의 원숭이 왕이 궁극의 경지에 올랐습니다! 황금 불꽃 후광과 여섯 날개가 온 하늘을 비춥니다.' : '<h4>🌟 초월 완료</h4>더 이상의 전직은 없습니다. 당신은 이미 최고의 경지에 올랐습니다!';
+      box.innerHTML = node.special === 'okhwang' ? '<h4>👑 옥황상제 4초월 완성</h4>천상의 옥제가 궁극의 경지에 올랐습니다! 면류관의 옥구슬과 청금 후광이 온 하늘을 비춥니다.' : (node.jechon >= 4 ? '<h4>🌟 제천대성 4초월 완성</h4>천상의 원숭이 왕이 궁극의 경지에 올랐습니다! 황금 불꽃 후광과 여섯 날개가 온 하늘을 비춥니다.' : '<h4>🌟 초월 완료</h4>더 이상의 전직은 없습니다. 당신은 이미 최고의 경지에 올랐습니다!');
     } else {
       const names = ni.options.map(function (o) { return '<b>' + o.name + '</b>'; }).join(' / ');
       if (ni.can) {
-        box.innerHTML = (ni.jechon ? '<h4>🌟 제천대성 ' + ni.stage + '초월 가능! (Lv.' + ni.need + ' 달성)</h4>' : '<h4>⚡ 전직 가능! (Lv.' + ni.need + ' 달성)</h4>') +
-          (ni.jechon ? '초월하면 <b>금고아 · 여의봉 · 붉은/금빛 도복 · 구름/불꽃 오라</b>가 더욱 화려해지고 모든 스킬이 새로운 무공으로 교체됩니다. (5초 각성 팬페어 재생)' : '선택지: ' + names + '<br>전직하면 외형 · 스킬 · 능력치가 크게 강화됩니다.') +
-          '<button type="button" class="adv-go" id="btnAdvGo">' + (ni.jechon ? '제천대성 ' + ni.stage + '초월하기! 🌟' : '전직하기! ⚡') + '</button>';
+        box.innerHTML = (ni.special ? '<h4>🌟 ' + specialLabel(node) + ' ' + ni.stage + '초월 가능! (Lv.' + ni.need + ' 달성)</h4>' : '<h4>⚡ 전직 가능! (Lv.' + ni.need + ' 달성)</h4>') +
+          (ni.special ? (node.special === 'okhwang' ? '초월하면 <b>면류관 옥구슬 · 옥홀 · 청금 도포 · 천상의 별빛/구름 오라</b>가 더욱 성대해지고 모든 스킬이 천상의 무공으로 교체됩니다. (5초 각성 팬페어 재생)' : '초월하면 <b>금고아 · 여의봉 · 붉은/금빛 도복 · 구름/불꽃 오라</b>가 더욱 화려해지고 모든 스킬이 새로운 무공으로 교체됩니다. (5초 각성 팬페어 재생)') : '선택지: ' + names + '<br>전직하면 외형 · 스킬 · 능력치가 크게 강화됩니다.') +
+          '<button type="button" class="adv-go" id="btnAdvGo">' + (ni.special ? specialLabel(node) + ' ' + ni.stage + '초월하기! ' + (node.special === 'okhwang' ? '👑' : '🌟') : '전직하기! ⚡') + '</button>';
         $('btnAdvGo').addEventListener('click', function () { SFX.click(); openAdvModal(); });
       } else {
-        box.innerHTML = '<h4>' + (ni.jechon ? '다음 초월 (' + ni.stage + '초월): Lv.' + ni.need : '다음 전직: Lv.' + ni.need) + '</h4>현재 Lv.' + acc.level + ' — ' + (ni.need - acc.level) + '레벨 더 올리면 <b>' + names + '</b>' + (ni.jechon ? '(으)로 초월할 수 있어요!' : ' 중 하나로 전직할 수 있어요!') +
+        box.innerHTML = '<h4>' + (ni.special ? '다음 초월 (' + ni.stage + '초월): Lv.' + ni.need : '다음 전직: Lv.' + ni.need) + '</h4>현재 Lv.' + acc.level + ' — ' + (ni.need - acc.level) + '레벨 더 올리면 <b>' + names + '</b>' + (ni.special ? '(으)로 초월할 수 있어요!' : ' 중 하나로 전직할 수 있어요!') +
           '<div style="margin-top:5px;color:#8a6a3a">현재 스킬: ' + node.skills.map(function (s) { return s.name; }).join(', ') + '</div>';
       }
     }
@@ -1680,7 +1690,7 @@
   }
   function accEmoji(a) { return ({ ring: '💍', necklace: '📿', earring: '💎', charm: '🧿', bracelet: '🔮', special: '🐱' })[a.slot] || '💠'; }
   function accIconHtml(a) {
-    if (a.img) return '<div class="it-icon caracal-icon"><img src="' + a.img + '?v=3" alt="카라칼"></div>';
+    if (a.img) return '<div class="it-icon caracal-icon"><img src="' + a.img + '?v=5" alt="' + a.name + '"></div>';
     return '<div class="it-icon" style="background:' + a.color + '">' + accEmoji(a) + '</div>';
   }
   function renderBag() {
@@ -1689,7 +1699,7 @@
     $('equipSlots').innerHTML = ACC_SLOTS.map(function (slot) {
       const id = acc.equipped[slot]; const a = id ? ACC_BY_ID[id] : null;
       if (!a) return '<div class="eq-slot empty"><span class="es-kind">' + slotNames[slot] + '</span><div class="es-ring" style="border-color:#ddd6e6"></div><span class="es-name" style="color:#a99cba">비어 있음</span></div>';
-      const ring = a.img ? '<div class="es-ring caracal-ring"><img src="' + a.img + '?v=3" alt=""></div>' : '<div class="es-ring" style="border-color:' + a.color + '"></div>';
+      const ring = a.img ? '<div class="es-ring caracal-ring"><img src="' + a.img + '?v=5" alt=""></div>' : '<div class="es-ring" style="border-color:' + a.color + '"></div>';
       return '<button type="button" class="eq-slot on" data-unequip="' + slot + '" title="눌러서 해제"><span class="es-kind">' + slotNames[slot] + '</span>' + ring + '<span class="es-name">' + a.name + '</span><span class="es-name" style="color:#c2246c">해제</span></button>';
     }).join('');
     Array.prototype.forEach.call($('equipSlots').querySelectorAll('[data-unequip]'), function (b) { b.addEventListener('click', function () { unequipSlot(b.dataset.unequip); }); });
@@ -1913,12 +1923,12 @@
   /* ----------------------------------------------------- adv modal */
   function openAdvModal() {
     const ni = nextAdvInfo(); if (!ni) return;
-    if (!ni.can) { toast((ni.jechon ? '제천대성 ' + ni.stage + '초월' : '전직') + '은 Lv.' + ni.need + '에 가능합니다! (현재 Lv.' + G.acc.level + ')', 'bad', 1800); return; }
+    if (!ni.can) { toast((ni.special ? specialLabel(JOBS[G.acc.nodeId]) + ' ' + ni.stage + '초월' : '전직') + '은 Lv.' + ni.need + '에 가능합니다! (현재 Lv.' + G.acc.level + ')', 'bad', 1800); return; }
     G.advOptions = ni.options; G.advSel = -1;
     const node = JOBS[G.acc.nodeId];
-    if (ni.jechon) {
-      $('advTitle').textContent = '🌟 제천대성 ' + ni.stage + '초월 — Lv.' + ni.need + ' 달성!';
-      $('advSub').innerHTML = '<b>' + esc(node.name) + '</b>의 초월이 시작됩니다! 외형(금고아 · 여의봉 · 도복 · 구름/불꽃 오라)이 더욱 화려해지고 <b>모든 스킬이 새로운 무공으로 교체</b>됩니다. 🌟 5초 각성 팬페어가 울려 퍼집니다!';
+    if (ni.special) {
+      $('advTitle').textContent = '🌟 ' + specialLabel(node) + ' ' + ni.stage + '초월 — Lv.' + ni.need + ' 달성!';
+      $('advSub').innerHTML = '<b>' + esc(node.name) + '</b>의 초월이 시작됩니다! 외형(' + (node.special === 'okhwang' ? '면류관 옥구슬 · 옥홀 · 청금 도포 · 천상의 별빛/구름 오라' : '금고아 · 여의봉 · 도복 · 구름/불꽃 오라') + ')이 더욱 ' + (node.special === 'okhwang' ? '성대' : '화려') + '해지고 <b>모든 스킬이 새로운 무공으로 교체</b>됩니다. 🌟 5초 각성 팬페어가 울려 퍼집니다!';
     } else {
       $('advTitle').textContent = '⚡ ' + (ni.stage === 3 ? '초월' : ni.stage + '차 전직') + ' — Lv.' + ni.need + ' 달성!';
       $('advSub').innerHTML = '<b>' + node.name + '</b>의 운명이 갈라집니다! ' + (ni.options.length > 1 ? '두 갈래 길 중 하나를 선택하세요. ' : '') + '전직하면 <b>외형 · 무기 · 오라 · 스킬</b>이 바뀌고 능력치가 크게 상승합니다.';
@@ -1934,11 +1944,11 @@
         G.advSel = +card.dataset.adv; SFX.click();
         Array.prototype.forEach.call($('advCards').querySelectorAll('.adv-card'), function (c) { c.classList.toggle('sel', +c.dataset.adv === G.advSel); });
         $('btnAdvConfirm').disabled = false;
-        $('btnAdvConfirm').textContent = '⚡ ' + ni.options[G.advSel].name + (ni.jechon ? '(으)로 초월 확정!' : '(으)로 전직 확정!');
+        $('btnAdvConfirm').textContent = (ni.special ? '🌟 ' : '⚡ ') + ni.options[G.advSel].name + (ni.special ? '(으)로 초월 확정!' : '(으)로 전직 확정!');
       });
     });
-    Array.prototype.forEach.call($('advCards').querySelectorAll('canvas[data-adv-cv]'), function (cv) { R.previewJob(cv, ni.options[+cv.dataset.advCv].id, G.time, { caracal: !!G.H.caracal }); });
-    $('btnAdvConfirm').disabled = true; $('btnAdvConfirm').textContent = ni.jechon ? '초월할 단계를 선택하세요' : '전직할 길을 선택하세요';
+    Array.prototype.forEach.call($('advCards').querySelectorAll('canvas[data-adv-cv]'), function (cv) { R.previewJob(cv, ni.options[+cv.dataset.advCv].id, G.time, { caracal: !!G.H.caracal, doge: !!G.H.doge }); });
+    $('btnAdvConfirm').disabled = true; $('btnAdvConfirm').textContent = ni.special ? '초월할 단계를 선택하세요' : '전직할 길을 선택하세요';
     openModal('modalAdv');
   }
   function confirmAdvance() {
@@ -1950,8 +1960,14 @@
     p.cds = { q: 0, w: 0, e: 0 }; p.attackCd = 0; p.attackAnim = 0;
     G.buffs = { atk: { v: 0, until: 0 }, spd: { v: 0, until: 0 } };
     closeModal('modalAdv'); closeModal('modalChar'); syncSkillsHud();
-    const isJechon = target.lineId === 'jecheon';
-    if (isJechon) {
+    const isSpecial = !!target.special;
+    const specialSt = specialStage(target) || 0;
+    const spLabel = specialLabel(target);
+    if (target.special === 'okhwang') {
+      SFX.okhwangAwaken(specialSt);
+      G.fanfare = { kind: 'okhwang', stage: specialSt, duration: 5.0, at: Date.now() };
+      flash(0.95); shake(20);
+    } else if (target.special === 'jecheon') {
       SFX.jecheonAwaken(target.jechon);
       G.fanfare = { kind: 'jecheon', stage: target.jechon, duration: 5.0, at: Date.now() };
       flash(0.95); shake(20);
@@ -1962,11 +1978,12 @@
     }
     if (p) { addEffect({ kind: 'levelup', x: p.x, y: p.y + 10, color: target.weapon.color, dur: 1.5 }); burst(p.x, p.y - 50, target.weapon.color, 40, 460, 9, true); }
     const cut = $('cutin'); cut.classList.remove('hidden');
-    $('cutinSmall').textContent = isJechon ? '제천대성 ' + target.jechon + '초월 각성 · ' + acc.name : ((JOBS[acc.nodeId].stage === 3 ? '초월 전직' : JOBS[acc.nodeId].stage + '차 전직') + ' · ' + acc.name);
-    $('cutinBig').textContent = isJechon ? '제천대성 ' + target.jechon + '초월' : target.name;
-    cut.classList.toggle('jechon', isJechon);
-    clearTimeout(G.cutinTimer); G.cutinTimer = setTimeout(function () { cut.classList.add('hidden'); }, isJechon ? 3600 : 2300);
-    toast(isJechon ? '🌟 <b>제천대성 ' + target.jechon + '초월 각성!</b> 금고아와 여의봉이 더욱 강해졌습니다. (5초 각성 팬페어)' : '⚡ <b>' + target.name + '</b>(으)로 전직했습니다! 전용 전직 팬페어가 울려 퍼집니다.', 'lvl', 3400);
+    $('cutinSmall').textContent = isSpecial ? spLabel + ' ' + specialSt + '초월 각성 · ' + acc.name : ((JOBS[acc.nodeId].stage === 3 ? '초월 전직' : JOBS[acc.nodeId].stage + '차 전직') + ' · ' + acc.name);
+    $('cutinBig').textContent = isSpecial ? spLabel + ' ' + specialSt + '초월' : target.name;
+    cut.classList.toggle('jechon', isSpecial);
+    cut.classList.toggle('okhwang', target.special === 'okhwang');
+    clearTimeout(G.cutinTimer); G.cutinTimer = setTimeout(function () { cut.classList.add('hidden'); }, isSpecial ? 3600 : 2300);
+    toast(isSpecial ? (target.special === 'okhwang' ? '👑 <b>옥황상제 ' + specialSt + '초월 각성!</b> 면류관의 옥구슬과 옥홀이 더욱 빛납니다. (5초 각성 팬페어)' : '🌟 <b>제천대성 ' + specialSt + '초월 각성!</b> 금고아와 여의봉이 더욱 강해졌습니다. (5초 각성 팬페어)') : '⚡ <b>' + target.name + '</b>(으)로 전직했습니다! 전용 전직 팬페어가 울려 퍼집니다.', 'lvl', 3400);
     addExp(0); saveAcc();
   }
 
@@ -2216,7 +2233,7 @@
       animatePreviews();
     }
     if (G.modalOpen === 'modalAdv') animateAdvCards();
-    else if (G.modalOpen === 'modalChar' && G.frameNo % 2 === 0) { try { R.previewJob($('charPreviewCv'), G.acc.nodeId, G.time, { caracal: !!G.H.caracal }); } catch (e) { } }
+    else if (G.modalOpen === 'modalChar' && G.frameNo % 2 === 0) { try { R.previewJob($('charPreviewCv'), G.acc.nodeId, G.time, { caracal: !!G.H.caracal, doge: !!G.H.doge }); } catch (e) { } }
     else if (G.modalOpen === 'modalPet' && G.frameNo % 2 === 0) drawPetCanvases();
     else if (G.modalOpen === 'modalMap' && G.frameNo % 8 === 0) { try { renderMapModal(); } catch (e) { } }
     else if (G.modalOpen === 'modalPvp' && G.frameNo % 20 === 0) { try { renderPvpModal(); } catch (e) { } }
@@ -2232,7 +2249,7 @@
   function animateAdvCards() {
     for (let i = 0; i < G.advOptions.length; i++) {
       const cv = $('advCards').querySelector('canvas[data-adv-cv="' + i + '"]');
-      if (cv) R.previewJob(cv, G.advOptions[i].id, G.time + i, { caracal: !!(G.H && G.H.caracal) });
+      if (cv) R.previewJob(cv, G.advOptions[i].id, G.time + i, { caracal: !!(G.H && G.H.caracal), doge: !!(G.H && G.H.doge) });
     }
   }
 
@@ -2252,7 +2269,7 @@
       const pv = G.acc && G.acc.pvp ? G.acc.pvp : null;
       return {
         screen: G.screen, modal: G.modalOpen, zone: G.zone ? G.zone.kind : null, zoneName: G.zone ? G.zone.name : null, serverId: G.serverId,
-        accountId: G.accountId, acc: G.acc, hero: G.H ? { atk: G.H.atk, hpMax: G.H.hpMax, mpMax: G.H.mpMax, crit: G.H.crit, def: G.H.def, spd: G.H.spd, critDmg: G.H.critDmg, caracal: G.H.caracal, nodeName: G.H.node.name, jechon: G.H.node.jechon, skills: G.H.node.skills.map(function (s) { return s.name; }) } : null,
+        accountId: G.accountId, acc: G.acc, hero: G.H ? { atk: G.H.atk, hpMax: G.H.hpMax, mpMax: G.H.mpMax, crit: G.H.crit, def: G.H.def, spd: G.H.spd, critDmg: G.H.critDmg, caracal: G.H.caracal, doge: G.H.doge, nodeName: G.H.node.name, jechon: G.H.node.jechon, okhwang: G.H.node.okhwang, special: G.H.node.special || null, specialStage: specialStage(G.H.node), skills: G.H.node.skills.map(function (s) { return s.name; }) } : null,
         enemies: G.enemies.length, dummies: G.dummies.length,
         player: G.player ? { x: Math.round(G.player.x), y: Math.round(G.player.y), hp: G.acc ? Math.round(G.acc.hp) : 0, mp: G.acc ? Math.round(G.acc.mp) : 0 } : null,
         nearNpc: G.nearNpc ? G.nearNpc.id : null, dialogue: !!G.dialogue,
@@ -2263,7 +2280,7 @@
         shots: G.shots.length, rings: G.rings.length, orbs: G.orbs.length,
         pvp: pv, pvpState: G.pvpState,
         settings: G.settings, orient: document.body.dataset.orient, orientSetting: G.settings.orientation,
-        fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), lastFanfare: SFX._stats.lastFanfare },
+        fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
       };
