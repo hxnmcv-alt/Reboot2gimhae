@@ -59,6 +59,26 @@ body.frame-portrait::before { content: ""; position: fixed; inset: 0; z-index: -
 .hud-zone { margin-top: 4px; font-size: 10.5px; color: #c9b8ef; display: flex; gap: 4px; align-items: center; white-space: nowrap; overflow: hidden; }
 .hud-zone i { opacity: 0.5; font-style: normal; }
 #hudZone { color: #fff; font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+.hud-online { color: #9fffb0; font-weight: 900; flex: 0 0 auto; }
+
+/* v6: 온라인 채팅 바 (T 키 또는 💬 버튼) */
+#chatBar.chat-bar {
+  position: fixed; left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 30; display: flex; align-items: center; gap: 6px; width: min(440px, 78vw); padding: 6px;
+  background: linear-gradient(180deg, rgba(24, 19, 44, 0.96), rgba(12, 10, 26, 0.97)); border: 2.5px solid var(--gold); border-radius: 14px;
+  box-shadow: 0 0 0 2px #0b0918, 0 5px 0 rgba(0, 0, 0, 0.5), 0 10px 30px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+#chatBar input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 10px; border: 2px solid #000; outline: none;
+  background: #fffdf5; color: #2a1e3a; font-size: 13px; font-weight: 800; pointer-events: auto;
+}
+#chatBar input::placeholder { color: #8a7a9a; font-weight: 700; }
+#chatBar button {
+  flex: 0 0 auto; height: 34px; padding: 0 12px; border-radius: 10px; border: 2px solid #000; cursor: pointer;
+  background: linear-gradient(180deg, #ffe066, #ffb020); color: #3a1e00; font-size: 12.5px; font-weight: 900; box-shadow: 0 2px 0 #8a5a10;
+}
+#chatBar button:active { transform: translateY(2px); box-shadow: none; }
 .hud-card.quest { padding: 5px 9px 6px; }
 .q-head { display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: #ffd88a; }
 #questTrackName { font-size: 12.5px; font-weight: 900; color: #fff; }
@@ -397,6 +417,8 @@ body.frame-portrait::before { content: ""; position: fixed; inset: 0; z-index: -
 .rank-row { display: flex; align-items: center; gap: 7px; background: #fff; border: 2px solid #d9c4a2; border-radius: 10px; padding: 5px 8px; font-size: 12.5px; font-weight: 800; }
 .rank-row.me { background: #fff3d0; border-color: #ff9f1c; box-shadow: 0 0 0 2px #ffd24a; }
 .rk-no { width: 20px; text-align: center; font-weight: 900; color: #8a6a3a; } .rk-name { flex: 1; font-weight: 900; }
+.rk-real { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 8px; background: #e6f7ff; border: 1.5px solid #3b9fd8; color: #165a8a; font-size: 10px; font-weight: 900; vertical-align: middle; }
+.rank-row.real { border-color: #7cc4ff; }
 .rk-tier { font-size: 10px; color: #fff; border-radius: 7px; padding: 1px 6px; border: 1.5px solid #16122a; } .rk-pt { color: #a05a00; font-weight: 900; }
 .pvp-server { margin: 8px 16px 0; font-size: 11px; color: #6a5a7a; text-align: center; }
 

@@ -9,7 +9,9 @@ const CFG = {
   SAVE_KEY: 'reboot_gimhae_awaken_account_v1', // v2 레거시 저장(마이그레이션용)
   ACCOUNTS_KEY: 'reboot_gimhae_v3_accounts',
   SETTINGS_KEY: 'reboot_gimhae_v3_settings',
-  FIREBASE_URL: '', // 선택: Firebase Realtime Database URL을 넣으면 계정이 기기 간 자동 동기화됩니다.
+  FIREBASE_URL: 'https://reboo2gimhae-default-rtdb.asia-southeast1.firebasedatabase.app', // v6: Firebase Realtime Database — 실시간 접속자 · 멀티플레이 · 기기 간 계정 · PVP 랭킹 동기화
+  PRESENCE_STALE_MS: 45000, // 45초 이상 갱신 없는 접속자 기록은 만료된 것으로 간주
+  PRESENCE_SYNC_MS: 350,    // 내 실시간 상태(위치·스킬·채팅) 전송 주기 (ms)
   MAX_LEVEL: 300,
   ADV_LEVELS: [20, 40, 60],
   JECHON_ADV_LEVELS: [20, 60, 120, 200],
@@ -1022,6 +1024,29 @@ function onlineConnected() { return !!(CFG.FIREBASE_URL && String(CFG.FIREBASE_U
 function onlineStatusText(count) {
   if (!onlineConnected()) return '실시간 접속자: DB 미연결 (로컬 플레이)';
   return '실시간 접속자: ' + fmtNum(Number(count) || 0) + '명 · 실시간 플레이어 동기화 중';
+}
+
+/* v6: Firebase Realtime Database REST 헬퍼 (data.js → accounts.js → game.js 공용) */
+function fbBase() { return String(CFG.FIREBASE_URL || '').replace(/\/+$/, ''); }
+function fbUrl(path) { return fbBase() + path; }
+function fbGet(path) {
+  if (!onlineConnected()) return Promise.resolve(null);
+  try { return fetch(fbUrl(path), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }); }
+  catch (e) { return Promise.resolve(null); }
+}
+function fbPut(path, body, opts) {
+  if (!onlineConnected()) return Promise.resolve(null);
+  try {
+    const o = Object.assign({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, opts || {});
+    return fetch(fbUrl(path), o).catch(function () { return null; });
+  } catch (e) { return Promise.resolve(null); }
+}
+function fbDelete(path, opts) {
+  if (!onlineConnected()) return Promise.resolve(null);
+  try {
+    const o = Object.assign({ method: 'DELETE' }, opts || {});
+    return fetch(fbUrl(path), o).catch(function () { return null; });
+  } catch (e) { return Promise.resolve(null); }
 }
 
 /* ---------------------------------------------------------------- quests */

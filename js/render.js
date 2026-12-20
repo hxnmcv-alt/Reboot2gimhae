@@ -1981,13 +1981,27 @@ const R = (function () {
   }
 
   /* ---------------------------------------------------------- adventurers */
+  /* v6: 실제 온라인 플레이어 — 직업 · 전직 단계 · 무기 · 공격 모션 · 특별 악세사리 · 펫 · 스킬 콜아웃 */
   function drawAdventurer(a, t) {
     const node = JOBS[a.job] || JOBS.sword;
-    const variant = { color: a.color || node.color, aura: null, weapon: node.weapon, stage: 0 };
-    drawChibi(variant, a.x, a.y, a.dir || 1, t + (a.name.charCodeAt(0) % 10), { moving: a.moving, noAura: true, colors: { hair: a.hair || '#4a3324' } });
+    const dir = a.dir || 1;
+    if (a.caracal) drawCaracalOrbit(a.x, a.y, dir, t, 1);
+    if (a.doge) drawDogeOrbit(a.x, a.y, dir, t, 1);
+    drawChibi(node, a.x, a.y, dir, t + ((a.name || '?').charCodeAt(0) % 10), {
+      moving: !!a.moving, stage: node.stage || 0, attack: a.attack || 0,
+      colors: { hair: a.hair || '#3a2a20' },
+    });
     // label
     txt('Lv.' + a.lv + ' ' + a.name, a.x, a.y - 104, 17, '#fff', OUT, 'center', 5);
-    txt(node.name, a.x, a.y - 88, 13, a.color || '#ffd24a', OUT, 'center', 3.5);
+    txt(node.name, a.x, a.y - 88, 13, a.color || node.color || '#ffd24a', OUT, 'center', 3.5);
+    // 최근 사용한 스킬 콜아웃 (말풍선이 떠 있으면 말풍선 위로 피해서 표시)
+    if (a.skill && a.skillT > 0) {
+      const sy = (a.bubbleT > 0 && a.bubble) ? a.y - 172 : a.y - 124;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, a.skillT * 1.6);
+      txt('✦ ' + a.skill, a.x, sy, 14, '#ffe066', OUT, 'center', 4);
+      ctx.restore();
+    }
     // chat bubble
     if (a.bubbleT > 0 && a.bubble) {
       ctx.save();
@@ -2725,6 +2739,10 @@ const R = (function () {
         drawDummy(it.d, t);
       } else if (it.type === 'adv') {
         drawAdventurer(it.a, t);
+        if (it.a.pet && PET_BY_ID[it.a.pet]) {
+          const pd = PET_BY_ID[it.a.pet]; const dr = it.a.dir || 1;
+          drawPet(pd, it.a.x - 42 * dr, it.a.y + 4, t, dr);
+        }
       } else if (it.type === 'enemy') {
         drawMonster(it.e, t);
       } else if (it.type === 'pet') {

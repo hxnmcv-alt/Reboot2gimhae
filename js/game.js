@@ -37,6 +37,8 @@
     guideIdx: 0, shopKind: 'accessory', hintTimer: null, frameNo: 0,
     idChecked: { id: '', name: '', ok: false },
     pvpTimer: 0, pvpState: 'idle', pvpNotice: '', pvpBannerT: 0,
+    pvpRemote: [], pvpSyncSig: '', pvpSyncT: 0,
+    lastSkill: null, lastAttackT: 0, chat: { open: false, bubble: null },
     fanfare: null,
     layoutEditing: null, layoutEditItems: null, ctrlScale: 1, joyR: 52, joyKnobMax: 42, splashDone: false, tutCache: '',
   };
@@ -233,6 +235,7 @@
       G.acc.hp = Math.round(G.acc.hp); G.acc.mp = Math.round(G.acc.mp);
       G.acc.exp = Math.round(G.acc.exp); G.acc.gold = Math.round(G.acc.gold);
       AccountStore.save(G.accountId, G.acc);
+      syncPvpProfile(false);
     } catch (e) { /* ignore */ }
   }
   function loginSuccess(account) {
@@ -332,6 +335,7 @@
     if (map[name]) $(map[name]).classList.remove('hidden');
     document.body.dataset.screen = name;
     G.screen = name;
+    if (name !== 'game' && G.chat.open) closeChat();
     $('hud').classList.toggle('hidden', name !== 'game');
     if (name === 'title') { renderTitle(); Online.stop(); }
     if (name === 'create') { Online.stop(); renderCreate(); }
@@ -443,16 +447,26 @@
       $('btnCheckId').classList.remove('ok');
     }
   }
+  function applyDupResult(id, nm, res) {
+    G.idChecked = { id: id, name: nm, ok: res.ok };
+    $('idCheckMsg').textContent = res.msg + (res.ok ? ' (중복 확인 완료' + (onlineConnected() ? ' · Firebase 실시간 확인' : '') + ')' : '');
+    $('idCheckMsg').className = 'check-msg ' + (res.ok ? 'good' : 'bad');
+    $('btnCheckId').classList.toggle('ok', res.ok);
+    if (res.ok) SFX.buy(); else SFX.deny();
+  }
   function checkDuplicate() {
     const id = $('inpStudentId').value.trim(), nm = $('inpName').value.trim();
     const e1 = AccountStore.getIdError(id); if (e1) { $('idCheckMsg').textContent = e1; $('idCheckMsg').className = 'check-msg bad'; SFX.deny(); return; }
     const e2 = AccountStore.getNameError(nm); if (e2) { $('idCheckMsg').textContent = e2; $('idCheckMsg').className = 'check-msg bad'; SFX.deny(); return; }
-    const res = AccountStore.checkDuplicate(id, nm);
-    G.idChecked = { id: id, name: nm, ok: res.ok };
-    $('idCheckMsg').textContent = res.msg + (res.ok ? ' (중복 확인 완료)' : '');
-    $('idCheckMsg').className = 'check-msg ' + (res.ok ? 'good' : 'bad');
-    $('btnCheckId').classList.toggle('ok', res.ok);
-    if (res.ok) SFX.buy(); else SFX.deny();
+    const btn = $('btnCheckId');
+    if (!onlineConnected()) { applyDupResult(id, nm, AccountStore.checkDuplicate(id, nm)); return; }
+    // v6: Firebase /accounts 전체 사용자와 실시간 대조 (학번 · 이름 중복)
+    btn.disabled = true; $('idCheckMsg').textContent = '⏳ Firebase에서 학번 · 이름을 확인하는 중…'; $('idCheckMsg').className = 'check-msg';
+    AccountStore.checkDuplicateRemote(id, nm).then(function (res) {
+      btn.disabled = false;
+      if ($('inpStudentId').value.trim() !== id || $('inpName').value.trim() !== nm) { $('idCheckMsg').textContent = ''; return; }
+      applyDupResult(id, nm, res);
+    }).catch(function () { btn.disabled = false; applyDupResult(id, nm, AccountStore.checkDuplicate(id, nm)); });
   }
   function createAccount() {
     const id = $('inpStudentId').value.trim(), nm = $('inpName').value.trim(), pw = $('inpPw').value;
@@ -486,44 +500,174 @@
   }
 
   /* -------------------------------------------------------- server select */
-  /* v5: 가짜 접속자 수 제거. CFG.FIREBASE_URL 있으면 실시간 presence 동기화, 없으면 'DB 미연결 (로컬 플레이)' */
+  /* v6: 진짜 온라인 멀티플레이 — Firebase RTDB /presence/{serverId}/{clientId}.json
+     · 접속 중인 서버의 실시간 접속자 수(45초 이상 오래된 기록 제외)를 표시
+     · 내 위치 · 직업 · 펫 · 스킬 · 채팅을 350ms마다 동기화하고
+       같은 서버 · 같은 지역의 다른 실제 플레이어를 부드럽게 보간해 렌더링
+     · 서버 변경 · 페이지 이탈 시 내 presence 기록 삭제 (keepalive) */
   const Online = (function () {
     const clientId = 'c' + Math.random().toString(36).slice(2, 10);
-    const counts = {}; let timer = null, tracking = 0;
-    function base() { return String(CFG.FIREBASE_URL || '').replace(/\/+$/, ''); }
-    function put(serverId) {
-      if (!onlineConnected()) return;
-      try {
-        fetch(base() + '/presence/' + serverId + '/' + clientId + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: Date.now(), name: (G.acc && G.acc.name) || '모험가', lv: (G.acc && G.acc.level) || 1, server: serverId }) }).catch(function () { });
-      } catch (e) { /* ignore */ }
+    const counts = {};
+    const remoteMap = new Map();
+    let tracking = 0;
+    let putTimer = null, pollTimer = null, countTimer = null;
+    let inflightPut = false, inflightPoll = false;
+    function staleMs() { return CFG.PRESENCE_STALE_MS || 45000; }
+    function syncMs() { return CFG.PRESENCE_SYNC_MS || 350; }
+    function pUrl(serverId) { return fbUrl('/presence/' + serverId + '.json'); }
+    function meUrl(serverId) { return fbUrl('/presence/' + serverId + '/' + clientId + '.json'); }
+    function isActive(p, now) { return !!p && typeof p === 'object' && (now - (p.t || p.ts || 0)) < staleMs(); }
+
+    function buildState() {
+      const acc = G.acc, p = G.player;
+      if (!acc || !p || !tracking || !G.zoneKind) return null;
+      const node = JOBS[acc.nodeId] || JOBS[acc.jobId] || JOBS.sword;
+      const now = Date.now();
+      return {
+        t: now, ts: now, clientId: clientId,
+        name: acc.name, lv: acc.level, level: acc.level,
+        jobId: acc.nodeId || acc.jobId || 'sword', stage: node.stage || 0,
+        petId: acc.pet || null,
+        specialAcc: (acc.equipped && acc.equipped.special) || null,
+        server: tracking, zone: G.zoneKind,
+        x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10,
+        dir: p.dir >= 0 ? 1 : -1, facing: Math.round((p.facing || 0) * 100) / 100,
+        moving: !!p.moving,
+        attacking: !!(G.lastAttackT && (now - G.lastAttackT) < 320),
+        lastSkill: (G.lastSkill && (now - G.lastSkill.t) < 1400) ? { k: G.lastSkill.k, n: G.lastSkill.n, t: G.lastSkill.t } : null,
+        bubble: (G.chat && G.chat.bubble && (now - G.chat.bubble.t) < 4500) ? { text: G.chat.bubble.text, t: G.chat.bubble.t } : null,
+        pvp: acc.pvp ? acc.pvp.rating : 1000,
+      };
     }
-    function fetchCount(serverId) {
+    function putNow() {
+      if (!onlineConnected() || !tracking || G.screen !== 'game' || inflightPut) return;
+      const st = buildState(); if (!st) return;
+      inflightPut = true;
+      fbPut('/presence/' + tracking + '/' + clientId + '.json', st).then(function () { inflightPut = false; });
+    }
+    function ingest(list, now) {
+      const seen = {};
+      list.forEach(function (it) {
+        const key = it.key, p = it.p;
+        if (key === clientId) return;
+        seen[key] = 1;
+        let r = remoteMap.get(key);
+        if (!r) {
+          r = { key: key, rx: Number(p.x) || 0, ry: Number(p.y) || 0, attackT: 0, skillT: 0, bubbleT: 0, bubble: null, skill: null, _skillT: 0, _bubbleT: 0, _wasAttacking: false };
+          remoteMap.set(key, r);
+        }
+        r.x = Number(p.x) || 0; r.y = Number(p.y) || 0;
+        r.dir = p.dir < 0 ? -1 : 1; r.facing = Number(p.facing) || 0;
+        r.zone = p.zone || 'safe'; r.name = String(p.name || '모험가').slice(0, 12);
+        r.lv = Number(p.lv || p.level) || 1; r.level = r.lv;
+        r.jobId = p.jobId || 'sword'; r.stage = p.stage || 0;
+        r.petId = p.petId || null; r.specialAcc = p.specialAcc || null;
+        r.moving = !!p.moving;
+        if (p.attacking && !r._wasAttacking) r.attackT = 0.26;
+        r._wasAttacking = !!p.attacking;
+        if (p.lastSkill && p.lastSkill.t && p.lastSkill.t !== r._skillT) {
+          r._skillT = p.lastSkill.t; r.skill = p.lastSkill.n || '스킬';
+          r.skillT = Math.max(0, 1.5 - (now - p.lastSkill.t) / 1000);
+        }
+        if (p.bubble && p.bubble.text && p.bubble.t !== r._bubbleT) { r._bubbleT = p.bubble.t; r.bubble = String(p.bubble.text).slice(0, 60); }
+        r.bubbleT = (p.bubble && p.bubble.text) ? Math.max(0, 4.5 - (now - p.bubble.t) / 1000) : 0;
+        r.seenAt = now; r.ts = p.t || p.ts || now;
+      });
+      remoteMap.forEach(function (r, key) { if (!seen[key]) remoteMap.delete(key); });
+    }
+    function fetchCount(serverId, forRender) {
       if (!onlineConnected()) return Promise.resolve(0);
       try {
-        return fetch(base() + '/presence/' + serverId + '.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
-          const now = Date.now(); let n = 0;
-          if (data && typeof data === 'object') Object.keys(data).forEach(function (k) { const p = data[k]; if (p && (now - (p.t || 0)) < 45000) n++; });
-          counts[serverId] = n; return n;
-        }).catch(function () { counts[serverId] = 0; return 0; });
+        return fetch(pUrl(serverId), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+          const now = Date.now(); const list = [];
+          if (data && typeof data === 'object') Object.keys(data).forEach(function (k) { const p = data[k]; if (isActive(p, now)) list.push({ key: k, p: p }); });
+          if (data === null || (data && typeof data === 'object')) counts[serverId] = list.length;
+          if (forRender && serverId === tracking) ingest(list, now);
+          return list.length;
+        }).catch(function () { return counts[serverId] || 0; });
       } catch (e) { return Promise.resolve(0); }
     }
     function start(serverId) {
+      serverId = +serverId || 1;
       if (!onlineConnected()) { tracking = serverId; return; }
-      tracking = serverId; put(serverId);
-      if (timer) clearInterval(timer);
-      timer = setInterval(function () { if (tracking) { put(tracking); fetchCount(tracking).then(applyOnlineUI); } }, 15000);
-      fetchCount(serverId).then(applyOnlineUI);
+      if (tracking && tracking !== serverId) remove(tracking);
+      tracking = serverId; remoteMap.clear();
+      if (putTimer) clearInterval(putTimer); if (pollTimer) clearInterval(pollTimer);
+      putNow();
+      fetchCount(tracking, true).then(applyOnlineUI);
+      putTimer = setInterval(putNow, syncMs());
+      pollTimer = setInterval(function () {
+        if (!tracking || inflightPoll) return;
+        inflightPoll = true;
+        fetchCount(tracking, true).then(function () { inflightPoll = false; applyOnlineUI(); });
+      }, syncMs());
     }
     function remove(serverId) {
       if (!onlineConnected()) return;
-      try { fetch(base() + '/presence/' + (serverId || tracking) + '/' + clientId + '.json', { method: 'DELETE' }).catch(function () { }); } catch (e) { /* ignore */ }
+      const sid = serverId || tracking; if (!sid) return;
+      try { fetch(meUrl(sid), { method: 'DELETE', keepalive: true }).catch(function () { }); } catch (e) { /* ignore */ }
     }
-    function stop() { if (timer) clearInterval(timer); timer = null; if (tracking) remove(tracking); tracking = 0; }
+    function stop() {
+      if (putTimer) clearInterval(putTimer); putTimer = null;
+      if (pollTimer) clearInterval(pollTimer); pollTimer = null;
+      if (tracking) remove(tracking);
+      tracking = 0; remoteMap.clear();
+    }
     function refresh() {
       if (!onlineConnected()) { applyOnlineUI(); return Promise.resolve(); }
-      return Promise.all(SERVERS.map(function (s) { return fetchCount(s.id); })).then(applyOnlineUI);
+      return Promise.all(SERVERS.map(function (s) { return fetchCount(s.id, false); })).then(applyOnlineUI);
     }
-    return { counts: counts, start: start, stop: stop, remove: remove, refresh: refresh, fetchCount: fetchCount, put: put, get tracking() { return tracking; }, clientId: clientId };
+    function init() {
+      if (countTimer) return;
+      // 서버 선택 화면 · 서버 변경 모달이 열려 있으면 3초마다 3개 서버의 실시간 접속자 갱신
+      countTimer = setInterval(function () {
+        if (G.screen === 'server' || G.modalOpen === 'modalServer') refresh();
+      }, 3000);
+    }
+    /* 매 프레임: 원격 플레이어 위치 보간 + 스킬/공격/말풍선 타이머 감소 */
+    function tick(dt) {
+      if (!remoteMap.size) return;
+      const k = 1 - Math.exp(-Math.max(0, dt) * 14);
+      const now = Date.now();
+      remoteMap.forEach(function (r, key) {
+        r.rx += (r.x - r.rx) * k; r.ry += (r.y - r.ry) * k;
+        if (r.attackT > 0) r.attackT = Math.max(0, r.attackT - dt);
+        if (r.skillT > 0) r.skillT = Math.max(0, r.skillT - dt);
+        if (r.bubbleT > 0) r.bubbleT = Math.max(0, r.bubbleT - dt);
+        if (now - r.seenAt > staleMs()) remoteMap.delete(key);
+      });
+    }
+    /* 렌더러에 넘길 같은 지역 원격 플레이어 목록 */
+    function adventurers() {
+      const out = [];
+      const now = Date.now();
+      remoteMap.forEach(function (r) {
+        if (r.zone !== G.zoneKind || now - r.seenAt > staleMs()) return;
+        const node = JOBS[r.jobId] || JOBS.sword;
+        out.push({
+          key: r.key, job: r.jobId, x: r.rx, y: r.ry, dir: r.dir || 1, moving: !!r.moving,
+          name: r.name, lv: r.lv, color: node.color,
+          pet: r.petId || null,
+          caracal: r.specialAcc === 'caracalAcc', doge: r.specialAcc === 'dogeAcc',
+          attack: r.attackT > 0 ? Math.max(0, Math.min(1, 1 - r.attackT / 0.26)) : 0,
+          skill: (r.skill && r.skillT > 0) ? r.skill : null, skillT: r.skillT || 0,
+          bubble: (r.bubble && r.bubbleT > 0) ? r.bubble : null, bubbleT: r.bubbleT || 0,
+        });
+      });
+      return out;
+    }
+    function snapshot() {
+      const out = []; const now = Date.now();
+      remoteMap.forEach(function (r) {
+        out.push({ key: r.key, name: r.name, lv: r.lv, jobId: r.jobId, zone: r.zone, x: Math.round(r.x), y: Math.round(r.y), rx: Math.round(r.rx), ry: Math.round(r.ry), moving: !!r.moving, petId: r.petId || null, specialAcc: r.specialAcc || null, attack: r.attackT > 0, skill: (r.skill && r.skillT > 0) ? r.skill : null, bubble: (r.bubble && r.bubbleT > 0) ? r.bubble : null, msSinceSeen: now - r.seenAt });
+      });
+      return out;
+    }
+    return {
+      counts: counts, start: start, stop: stop, remove: remove, refresh: refresh, init: init, tick: tick,
+      adventurers: adventurers, snapshot: snapshot, fetchCount: fetchCount, putNow: putNow, base: fbBase,
+      get tracking() { return tracking; }, clientId: clientId,
+    };
   })();
   function applyOnlineUI() {
     const conn = onlineConnected();
@@ -541,6 +685,8 @@
         box.innerHTML = '<i></i>' + (conn ? ('실시간 접속자: ' + fmtNum(Online.counts[sid] || 0) + '명') : '실시간 접속자: DB 미연결 (로컬 플레이)');
       });
     });
+    const ho = $('hudOnline');
+    if (ho) setText(ho, conn ? ('👥 ' + fmtNum(Online.counts[G.serverId] || 0) + '명') : '👥 로컬');
   }
   function serverCardHtml(server, selected, currentId) {
     const s = server; const conn = onlineConnected();
@@ -560,7 +706,7 @@
     if (!G.selServer || !SERVER_BY_ID[G.selServer]) G.selServer = acc.serverId || 1;
     $('serverCards').innerHTML = SERVERS.map(function (s) { return serverCardHtml(s, s.id === G.selServer, acc.serverId); }).join('');
     applyOnlineUI();
-    Online.start(G.selServer); Online.refresh();
+    Online.refresh();
     Array.prototype.forEach.call($('serverCards').querySelectorAll('.server-card'), function (el) {
       el.addEventListener('click', function () { G.selServer = +el.dataset.sid; SFX.click(); renderServerScreen(); });
     });
@@ -591,6 +737,7 @@
     $('btnSound').textContent = acc.sound !== false ? '🔊' : '🔇';
     SFX.setEnabled(acc.sound !== false);
     Online.start(serverId);
+    syncPvpProfile(); refreshPvpRemote();
     toast('🌐 <b>' + sv.title + ' ' + sv.name + '</b>에 접속했습니다 · ' + G.zone.name + (G.zone.subtitle ? ' (' + G.zone.subtitle + ')' : ''), 'good', 2600);
     if (tutorialActive()) { G.tutCache = ''; syncTutorial(); setTimeout(function () { if (tutorialActive()) toast('🎓 <b>튜토리얼 시작!</b> 안내를 따라 Lv.1 → Lv.5까지 성장해 보세요. (언제든 스킵 가능)', 'gold', 3000); }, 900); }
     const dh = $('desktopHint'); if (dh) { dh.classList.remove('fade'); clearTimeout(G.hintTimer); G.hintTimer = setTimeout(function () { dh.classList.add('fade'); }, 15000); }
@@ -858,25 +1005,68 @@
 
   /* ------------------------------------------------------------- PVP */
   function pvpData() { return G.acc.pvp || (G.acc.pvp = { rating: 1000, wins: 0, losses: 0, streak: 0, best: 1000 }); }
+
+  /* v6: 온라인 PVP 랭킹 · 도전자 풀 — Firebase /pvp/{accountId}.json 동기화 */
+  function refreshPvpRemote() {
+    if (!onlineConnected()) { G.pvpRemote = []; return Promise.resolve([]); }
+    return fbGet('/pvp.json').then(function (data) {
+      const list = [];
+      if (data && typeof data === 'object') {
+        Object.keys(data).forEach(function (k) {
+          const p = data[k]; if (!p || typeof p !== 'object' || !p.id || !p.name) return;
+          if (String(p.id) === String(G.accountId)) return;
+          if (!JOBS[p.jobId]) return;
+          list.push({ id: String(p.id), name: String(p.name), jobId: p.jobId, level: Number(p.level) || 1, rating: Math.max(800, Math.round(Number(p.rating) || 1000)), wins: Number(p.wins) || 0, losses: Number(p.losses) || 0, best: Number(p.best) || 1000, updatedAt: Number(p.updatedAt) || 0 });
+        });
+      }
+      list.sort(function (a, b) { return b.rating - a.rating; });
+      G.pvpRemote = list;
+      return list;
+    });
+  }
+  function syncPvpProfile(force) {
+    if (!onlineConnected() || !G.acc || !G.accountId) return;
+    const pv = pvpData();
+    const sig = [G.acc.name, G.acc.nodeId, G.acc.level, pv.rating, pv.wins, pv.losses, pv.streak, pv.best].join('|');
+    const now = Date.now();
+    if (!force && sig === G.pvpSyncSig && (now - G.pvpSyncT) < 15000) return;
+    if (!force && (now - G.pvpSyncT) < 3000) return;
+    G.pvpSyncSig = sig; G.pvpSyncT = now;
+    const body = { id: G.accountId, name: G.acc.name, jobId: G.acc.nodeId, level: G.acc.level, rating: pv.rating, wins: pv.wins, losses: pv.losses, streak: pv.streak, best: pv.best, serverId: G.serverId, updatedAt: now };
+    fbPut('/pvp/' + encodeURIComponent(G.accountId) + '.json', body);
+  }
   function spawnChallenger() {
     const acc = G.acc; const pv = pvpData(); const zone = G.zone;
     const step = Math.floor((pv.rating - 1000) / 100);
-    const build = pick(CHALLENGERS);
-    const lv = clamp(Math.round(acc.level + Math.max(0, step) + (pv.streak > 2 ? 1 : 0)), 1, CFG.MAX_LEVEL);
+    // 실제 온라인 플레이어가 PVP 랭킹에 있으면 65% 확률로 실제 플레이어 캐릭터가 도전한다
+    const realPool = (G.pvpRemote || []).filter(function (p) { return p && String(p.id) !== String(G.accountId) && p.name && JOBS[p.jobId]; });
+    let build, lv, ratingForMatch, hp;
+    if (realPool.length && Math.random() < 0.65) {
+      const near = realPool.slice().sort(function (a, b) { return Math.abs(a.rating - pv.rating) - Math.abs(b.rating - pv.rating); }).slice(0, 3);
+      const rp = pick(near);
+      build = { name: rp.name, title: pvpTier(rp.rating).name + ' 도전자', nodeId: rp.jobId, color: (JOBS[rp.jobId] || JOBS.sword).color, realId: rp.id };
+      lv = clamp(Math.round(rp.level), 1, CFG.MAX_LEVEL);
+      ratingForMatch = Math.max(800, Math.round(rp.rating + rand(-10, 10)));
+      hp = Math.round(650000 * 7 * levelFactor(lv) * (1 + Math.max(0, rp.rating - 1000) / 1800) * 1.05);
+    } else {
+      build = pick(CHALLENGERS);
+      lv = clamp(Math.round(acc.level + Math.max(0, step) + (pv.streak > 2 ? 1 : 0)), 1, CFG.MAX_LEVEL);
+      ratingForMatch = Math.max(800, pv.rating + Math.round(rand(-30, 40)));
+      hp = Math.round(650000 * 7 * levelFactor(lv) * (1 + Math.max(0, pv.rating - 1000) / 1800) * (1 + pv.streak * 0.08));
+    }
     const chibi = JOBS[build.nodeId] || JOBS.sword;
-    const ratingForMatch = Math.max(800, pv.rating + Math.round(rand(-30, 40)));
     const def = {
       id: 'challenger', name: build.name, title: build.title, tier: 'pvp', kind: 'challenger', chibi: chibi,
-      body: build.color, accent: build.color, eye: '#fff', scale: 1.05, hpMult: 1, atkMult: 1, spd: 168, radius: 34,
+      body: build.color || chibi.color, accent: build.color || chibi.color, eye: '#fff', scale: 1.05, hpMult: 1, atkMult: 1, spd: 168, radius: 34,
       expMult: 1, goldMult: 1, range: 82, atkCd: 1.05, windup: 0.42, pvp: true, pvpTitle: build.title, pvpRating: ratingForMatch,
+      realPlayer: !!build.realId, realId: build.realId || null,
     };
-    const hp = Math.round(650000 * 7 * levelFactor(lv) * (1 + Math.max(0, pv.rating - 1000) / 1800) * (1 + pv.streak * 0.08));
     const e = addEnemy(def, zone.bossSpawn.x, zone.bossSpawn.y, lv);
     e.maxHp = hp; e.hp = hp; e.state = 'intro'; e.stateT = 0; e.spawnT = 0.2; e.arenaAtk = 132 * 1.25 * levelFactor(lv);
     e.pvpSkillCd = 2.2; e.aiMode = 'idle';
     G.pvpState = 'fight'; G.pvpBannerT = 2.2;
     G.pvpNotice = build.name + ' 도전!';
-    toast('⚔ <b>PVP 매치</b> — ' + build.title + ' <b>' + build.name + '</b> 등장!', 'gold', 2200);
+    toast('⚔ <b>PVP 매치</b> — ' + (build.realId ? '🎮 실제 플레이어 ' : '') + build.title + ' <b>' + esc(build.name) + '</b> 등장!', 'gold', 2200);
     SFX.portal();
   }
   function pvpVictory(e) {
@@ -891,27 +1081,32 @@
     popup(e.x, e.y - 90, '+' + fmtNum(gold) + ' G', '#ffd24a', 28, false, null);
     burst(e.x, e.y - 40, '#ff4f8a', 40, 420, 9, true); burst(e.x, e.y - 40, '#ffd24a', 26, 260, 7);
     shake(14); SFX.levelup(); flash(0.4);
-    toast('🏆 <b>PVP 승리!</b> ' + e.def.name + ' 격파 · 랭크 +' + gain + ' (' + before + ' → <b>' + pv.rating + '</b>)', 'gold', 3200);
+    toast('🏆 <b>PVP 승리!</b> ' + (e.def.realPlayer ? '🎮 실제 플레이어 ' : '') + esc(e.def.name) + ' 격파 · 랭크 +' + gain + ' (' + before + ' → <b>' + pv.rating + '</b>)', 'gold', 3200);
     G.pvpState = 'won'; G.pvpTimer = 2.6; G.pvpNotice = '승리! 랭크 +' + gain;
-    saveAcc();
+    saveAcc(); syncPvpProfile(true); refreshPvpRemote();
   }
   function pvpDefeat() {
     const acc = G.acc; const pv = pvpData();
     const before = pv.rating;
     pv.losses++; pv.streak = 0; pv.rating = Math.max(800, pv.rating - 16);
     toast('💀 <b>PVP 패배…</b> 랭크 ' + before + ' → <b>' + pv.rating + '</b> · 아레나에서 다시 도전!', 'bad', 3000);
-    G.pvpState = 'lost'; G.pvpTimer = 2.0; saveAcc();
+    G.pvpState = 'lost'; G.pvpTimer = 2.0; saveAcc(); syncPvpProfile(true);
   }
   function pvpRankList() {
     const pv = pvpData();
-    const base = 2200;
     const legends = [
       { name: '챌린저 · 김수로', rating: 2480 }, { name: '구산중의 전설', rating: 2320 }, { name: '봉황대의 주인', rating: 2140 },
       { name: '가야의 왕관', rating: 1980 }, { name: '야간 자습 반장', rating: 1820 }, { name: '들판의 지배자', rating: 1660 },
     ];
     const me = { name: '나 · ' + G.acc.name, rating: pv.rating, me: true };
-    const all = legends.concat([me]).sort(function (a, b) { return b.rating - a.rating; });
-    return all;
+    // v6: Firebase /pvp 에서 내려받은 실제 온라인 플레이어 랭킹 (같은 계정 제외)
+    const players = (G.pvpRemote || []).filter(function (p) { return p && String(p.id) !== String(G.accountId); }).map(function (p) {
+      return { name: p.name, rating: p.rating, real: true, jobId: p.jobId, level: p.level, id: p.id };
+    });
+    const all = legends.concat(players, [me]).sort(function (a, b) { return b.rating - a.rating; });
+    const top = all.slice(0, 15);
+    if (!top.some(function (x) { return x.me; })) top.push(me);
+    return top;
   }
 
   /* ----------------------------------------------------------- quests */
@@ -953,6 +1148,7 @@
     const interval = 0.30 / (H.atkSpeed * spdBuff);
     p.attackCd = interval; p.comboTimer = 1.15;
     p.attackDur = Math.min(0.28, interval * 0.92); p.attackAnim = p.attackDur;
+    G.lastAttackT = Date.now();
     const tgt = nearestTarget(p.x, p.y, 260, false);
     const dir = aimDirection(tgt);
     p.facing = dir; p.dir = Math.cos(dir) >= 0 ? 1 : -1;
@@ -977,6 +1173,7 @@
     if (mv.x || mv.y) ang = Math.atan2(mv.y, mv.x);
     p.dashT = 0.17; p.dashVx = Math.cos(ang) * 860; p.dashVy = Math.sin(ang) * 860; p.dashCd = 1.25;
     p.invulnT = Math.max(p.invulnT, 0.34); p.dir = Math.cos(ang) >= 0 ? 1 : -1;
+    G.lastSkill = { k: 'dash', n: '구르기', t: Date.now() }; G.lastAttackT = Date.now();
     SFX.dash();
     addEffect({ kind: 'dash', x1: p.x, y1: p.y, x2: p.x + Math.cos(ang) * 150, y2: p.y + Math.sin(ang) * 150, color: '#bfe8ff', dur: 0.32 });
     burst(p.x, p.y - 18, '#d6f0ff', 8, 140, 6);
@@ -1024,6 +1221,7 @@
     const dir = aimDirection(tgt);
     p.facing = dir; p.dir = Math.cos(dir) >= 0 ? 1 : -1;
     executeSkill(sk, dir, tgt); tutorialEvent('skill', 1); saveAcc();
+    G.lastSkill = { k: slot, n: sk.name, t: Date.now() }; G.lastAttackT = Date.now();
   }
   function executeSkill(sk, dir, primary) {
     const p = G.player; const now = G.time;
@@ -1528,6 +1726,7 @@
     }
     G.portalCooldown = 1.0; G.portalDwell = 0; G.activePortal = null;
     flash(0.55); SFX.portal();
+    if (kind === 'pvp') refreshPvpRemote();
     if (kind !== 'safe') tutorialEvent('portal');
     addEffect({ kind: 'portalRing', x: G.player.x, y: G.player.y, color: '#ffffff', dur: 0.5 });
     if (kind === 'safe') { loadZone('safe', G.zoneKind); toast('🏯 <b>' + G.zone.name + '</b> (' + G.zone.subtitle + ') — 안전지대에 도착했습니다', 'good', 2400); }
@@ -1672,7 +1871,7 @@
       t: G.time, zone: G.zone, focusY: focusY,
       player: { x: p.x, y: p.y, dir: p.dir, moving: p.moving, node: node, stage: node.stage, jechon: node.jechon, attackAnim: p.attackAnim, attackDur: p.attackDur, hurtT: p.hurtT, invulnT: p.invulnT, shield: p.shield, name: acc.name, caracal: !!H.caracal, doge: !!H.doge, facing: p.facing },
       pet: G.pet.def ? { def: G.pet.def, x: G.pet.x, y: G.pet.y, dir: G.pet.dir } : null,
-      enemies: G.enemies, dummies: G.dummies, adventurers: [],
+      enemies: G.enemies, dummies: G.dummies, adventurers: Online.adventurers(),
       activePortal: G.activePortal, npcMarkers: computeNpcMarkers(),
       effects: G.effects.concat(ringFx), popups: G.popups, particles: G.particles,
       orbs: G.orbs.concat(G.shots.map(function (s) { return { x: s.x, y: s.y, r: s.r, color: s.color }; })),
@@ -1844,9 +2043,40 @@
     for (let i = 0; i < portals.length; i++) { if (Math.hypot(G.player.x - portals[i].x, G.player.y - portals[i].y) < 90) { travelTo(portals[i].to); return; } }
   }
 
+  /* ========================================================== CHAT (v6)
+     같은 서버 · 같은 지역의 온라인 플레이어에게 말풍선을 띄우는 간단 채팅.
+     메시지는 presence 상태의 bubble로 4.5초간 공유된다. (T 키 또는 💬 버튼) */
+  function openChat() {
+    if (G.screen !== 'game' || G.modalOpen || G.dead || G.dialogue || G.layoutEditing) return;
+    const bar = $('chatBar'); if (!bar) return;
+    bar.classList.remove('hidden'); G.chat.open = true;
+    const inp = $('chatInput'); inp.value = '';
+    setTimeout(function () { try { inp.focus(); } catch (e) { /* ignore */ } }, 30);
+  }
+  function closeChat() {
+    const bar = $('chatBar'); if (bar) bar.classList.add('hidden');
+    G.chat.open = false;
+    try { $('chatInput').blur(); } catch (e) { /* ignore */ }
+  }
+  function sendChat() {
+    const inp = $('chatInput'); const text = String((inp && inp.value) || '').trim().slice(0, 40);
+    closeChat();
+    if (!text) return;
+    G.chat.bubble = { text: text, t: Date.now() };
+    Online.putNow();
+    toast('💬 <b>' + esc(text) + '</b>', 'good', 1600);
+    SFX.click();
+  }
+  if ($('btnChat')) $('btnChat').addEventListener('click', function () { SFX.click(); if (G.chat.open) closeChat(); else openChat(); });
+  if ($('chatSend')) $('chatSend').addEventListener('click', sendChat);
+  if ($('chatInput')) $('chatInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); sendChat(); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeChat(); }
+  });
+
   /* =========================================================== MODALS */
   const MODAL_IDS = ['modalChar', 'modalBag', 'modalPet', 'modalQuest', 'modalServer', 'modalShop', 'modalGacha', 'modalAdv', 'modalHelp', 'modalSettings', 'modalMap', 'modalPvp'];
-  function openModal(id) { G.modalOpen = id; $(id).classList.remove('hidden'); }
+  function openModal(id) { G.modalOpen = id; if (G.chat.open) closeChat(); $(id).classList.remove('hidden'); }
   function closeModal(id) {
     if (id === 'modalGacha' && G.gacha && G.gacha.stage === 'shake') return;
     $(id).classList.add('hidden');
@@ -2368,11 +2598,11 @@
     const list = pvpRankList();
     $('pvpRankList').innerHTML = list.map(function (x, i) {
       const t = pvpTier(x.rating);
-      return '<div class="rank-row' + (x.me ? ' me' : '') + '"><span class="rk-no">' + (i + 1) + '</span><span class="rk-name">' + esc(x.name) + '</span><span class="rk-tier" style="background:' + t.color + '">' + t.name + '</span><span class="rk-pt">★ ' + x.rating + '</span></div>';
+      return '<div class="rank-row' + (x.me ? ' me' : '') + (x.real ? ' real' : '') + '"><span class="rk-no">' + (i + 1) + '</span><span class="rk-name">' + esc(x.name) + (x.real ? ' <span class="rk-real">🎮 실시간' + (x.level ? ' · Lv.' + x.level : '') + '</span>' : '') + '</span><span class="rk-tier" style="background:' + t.color + '">' + t.name + '</span><span class="rk-pt">★ ' + x.rating + '</span></div>';
     }).join('');
-    $('pvpServerInfo').textContent = '현재 서버: ' + SERVER_BY_ID[G.serverId].title + ' ' + SERVER_BY_ID[G.serverId].name + ' · 랭크 전적은 3개 서버에서 100% 공유됩니다.';
+    $('pvpServerInfo').textContent = '현재 서버: ' + SERVER_BY_ID[G.serverId].title + ' ' + SERVER_BY_ID[G.serverId].name + ' · 랭크 전적은 3개 서버에서 100% 공유됩니다.' + (onlineConnected() ? ' · 🌐 온라인 PVP 플레이어 ' + (G.pvpRemote || []).length + '명 실시간 동기화' : '');
   }
-  function openPvpModal() { if (G.dead) return; SFX.click(); closeDialogue(); renderPvpModal(); openModal('modalPvp'); }
+  function openPvpModal() { if (G.dead) return; SFX.click(); closeDialogue(); renderPvpModal(); openModal('modalPvp'); refreshPvpRemote().then(function () { if (G.modalOpen === 'modalPvp') renderPvpModal(); }); }
 
   /* ========================================================== EVENTS */
   $('btnNewStart').addEventListener('click', function () {
@@ -2565,6 +2795,7 @@
     else if (k === ' ') doAttack();
     else if (k === '1') quickPotion();
     else if (k === 'f' || k === 'enter') interact();
+    else if (k === 't') openChat();
     else if (k === 'c') openCharModal();
     else if (k === 'b') openBagModal();
     else if (k === 'p') openPetModal();
@@ -2584,8 +2815,13 @@
 
   window.addEventListener('resize', function () { applyOrientation(); applyControlLayout(); R.resize(); });
   window.addEventListener('orientationchange', function () { setTimeout(function () { applyOrientation(); applyControlLayout(); R.resize(); }, 120); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden) saveAcc(); });
-  window.addEventListener('pagehide', function () { saveAcc(); Online.remove(G.serverId); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) saveAcc(); else Online.putNow(); });
+  window.addEventListener('pagehide', function () { Online.remove(G.serverId); saveAcc(); onlineBeaconLeave(); });
+  window.addEventListener('beforeunload', function () { Online.remove(G.serverId); });
+  /* 페이지 이탈 시 keepalive DELETE 요청을 한 번 더 확실하게 보낸다 */
+  function onlineBeaconLeave() {
+    try { const sid = Online.tracking; if (onlineConnected() && sid) { fetch(fbUrl('/presence/' + sid + '/' + Online.clientId + '.json'), { method: 'DELETE', keepalive: true }).catch(function () { }); } } catch (e) { /* ignore */ }
+  }
 
   /* ============================================================ LOOP */
   let lastT = performance.now();
@@ -2596,6 +2832,7 @@
       const paused = !!G.modalOpen || !!G.dialogue || G.dead || !!G.layoutEditing;
       if (!paused) { try { update(dt); } catch (err) { console.error(err); } }
       else if (G.dead) { G.deadTimer -= dt; if (G.deadTimer <= 0) revivePlayer(); }
+      try { Online.tick(dt); } catch (err) { /* ignore */ }
       try { renderFrame(); syncHud(); } catch (err) { console.error(err); }
     } else {
       animatePreviews();
@@ -2605,6 +2842,7 @@
     else if (G.modalOpen === 'modalPet' && G.frameNo % 2 === 0) drawPetCanvases();
     else if (G.modalOpen === 'modalMap' && G.frameNo % 8 === 0) { try { renderMapModal(); } catch (e) { } }
     else if (G.modalOpen === 'modalPvp' && G.frameNo % 20 === 0) { try { renderPvpModal(); } catch (e) { } }
+    if (G.modalOpen === 'modalPvp' && G.frameNo % 300 === 0) refreshPvpRemote().then(function () { if (G.modalOpen === 'modalPvp') renderPvpModal(); });
     if (G.modalOpen === 'modalGacha' && G.gacha && G.gacha.pet && G.gacha.stage === 'reveal' && G.frameNo % 2 === 0) R.previewPet($('gachaPetCv'), G.gacha.pet, G.time);
     requestAnimationFrame(frame);
   }
@@ -2661,6 +2899,8 @@
   function boot() {
     loadSettings();
     AccountStore.ensureSeed();
+    AccountStore.syncAll();  // v6: 클라우드 계정과 병합 · 시드/오프라인 계정 업로드
+    Online.init();
     applyControlLayout();
     initSplash();
     R.setup($('game'));
@@ -2689,8 +2929,8 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '5.0.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
-        online: { connected: onlineConnected(), count: Online.counts[G.serverId] || 0, text: onlineStatusText(Online.counts[G.serverId] || 0), clientId: Online.clientId },
+        versionUI: '6.0.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        online: { connected: onlineConnected(), count: Online.counts[G.serverId] || 0, text: onlineStatusText(Online.counts[G.serverId] || 0), clientId: Online.clientId, counts: Object.assign({}, Online.counts), tracking: Online.tracking, remotePlayers: Online.snapshot(), pvpRemote: (G.pvpRemote || []).map(function (p) { return { id: p.id, name: p.name, jobId: p.jobId, level: p.level, rating: p.rating }; }) },
         tutorial: G.acc && G.acc.tutorial ? { active: !!G.acc.tutorial.active, step: G.acc.tutorial.step || 0, moved: Math.round(G.acc.tutorial.moved || 0), hits: G.acc.tutorial.hits || 0, done: !!G.acc.tutorial.done, skipped: !!G.acc.tutorial.skipped } : null,
         specialAccount: isSpecialAccount(G.acc), layout: G.settings.layout, layoutEditing: !!G.layoutEditing, ctrlScale: G.ctrlScale,
         controls: (function () { const out = {}; CTRL_KEYS.forEach(function (k) { const el = $(CTRL_DEFS[k].sel.slice(1)); if (!el) return; const r = el.getBoundingClientRect(); out[k] = { left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), right: Math.round(window.innerWidth - r.right), bottom: Math.round(window.innerHeight - r.bottom) }; }); return out; })(),
@@ -2698,7 +2938,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '5.0.0',
+    version: '6.0.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
