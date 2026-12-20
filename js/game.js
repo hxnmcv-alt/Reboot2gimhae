@@ -833,10 +833,19 @@
     b.timers.push(id);
   }
 
+  function flashScreen(color) {
+    const el = $('hitFlash');
+    if (!el) return;
+    el.style.background = color || 'rgba(255,255,255,0.85)';
+    el.classList.add('on');
+    setTimeout(function () { el.classList.remove('on'); }, 90);
+  }
+
   function startBattle(enemyId, opts) {
     opts = opts || {};
     const mon = D.MONSTERS[enemyId];
     if (!mon) return;
+    flashScreen('rgba(255,255,255,0.8)');
     setScreen('battle');
     G.keys.up = G.keys.down = G.keys.left = G.keys.right = false;
     G.player.moving = false;
@@ -989,6 +998,7 @@
     addFx({ type: 'dmg', side: 'enemy', text: '' + res.dmg, crit: res.crit, t0: now(), dur: 900, jitter: Math.random() * 40 - 20 });
     b.blinkEnemyUntil = now() + 400;
     b.shake = { t0: now(), dur: 260, mag: res.crit ? 12 : 7 };
+    if (res.crit) flashScreen('rgba(255,236,150,0.55)');
     RG.Audio.play('hit');
     b.log = textPrefix + ' ' + b.mon.name + '에게 ' + res.dmg + '의 피해!' + (res.crit ? ' ★회심의 일격!' : '');
     updateBattleUi();
@@ -1256,9 +1266,10 @@
     }, 1100);
   }
 
-  function endBattle() {
+  function endBattle(result) {
     const b = G.battle;
-    const wasBoss = !!(b && b.isBoss);
+    const wasBossWin = !!(b && b.isBoss && result && result.won);
+    const wasLost = !!(result && result.lost);
     if (b) b.timers.forEach(clearTimeout);
     G.battle = null;
     $('enemyBanner').classList.add('hidden');
@@ -1267,8 +1278,14 @@
     setScreen('overworld');
     G.immunityUntil = now() + 1700;
     updateHud();
-    autosave();
-    if (wasBoss && G.resultJustWonBoss) G.resultJustWonBoss = false;
+    if (!wasLost) autosave();
+    if (wasBossWin) {
+      setTimeout(function () {
+        if (!G.dialogue && G.screen === 'overworld') {
+          startDialogue({ lines: D.QUESTS.suro.bossWinLines });
+        }
+      }, 380);
+    }
   }
 
   /* ------------------------------------------------------------------
@@ -1492,7 +1509,6 @@
 
   function autosave() {
     if (G.screen === 'battle' || G.screen === 'title') return;
-    if (G.transitioning) return;
     writeSave();
     refreshTitle();
   }
@@ -1897,6 +1913,21 @@
     $('titleScreen').classList.remove('hidden');
     refreshTitle();
     updateHud();
+    if (/[?&]debug=1/.test(location.search)) {
+      RG.debug = {
+        ending: function () { showEnding(true); },
+        battle: function (id) { startBattle(id || 'boss', {}); },
+        setQuest: function (zid, stage, kills) {
+          if (G.quests[zid]) { G.quests[zid].stage = stage | 0; G.quests[zid].kills = kills | 0; }
+          updateHud();
+        },
+        travel: function (zid, x, y) {
+          G.zoneId = zid; initZoneMonsters(zid);
+          G.player.x = x * TILE + 16; G.player.y = y * TILE + 22;
+          snapCamera(); updateHud();
+        }
+      };
+    }
     requestAnimationFrame(loop);
   }
 

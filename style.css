@@ -194,7 +194,32 @@ button {
 }
 .tb-btn:hover { background: #31427a; }
 .tb-btn:active { transform: scale(0.94); }
-.tb-btn.has-new { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(255, 212, 71, 0.25); }
+.tb-btn.has-new {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(255, 212, 71, 0.25);
+  animation: questPulse 1.8s ease-in-out infinite;
+}
+@keyframes questPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 212, 71, 0.18); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 212, 71, 0.42); }
+}
+
+/* 스크롤바 (다크 테마) */
+.card::-webkit-scrollbar,
+.menu-pane::-webkit-scrollbar,
+#subList::-webkit-scrollbar,
+.modal::-webkit-scrollbar { width: 8px; height: 8px; }
+.card::-webkit-scrollbar-track,
+.menu-pane::-webkit-scrollbar-track,
+#subList::-webkit-scrollbar-track,
+.modal::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.04); border-radius: 8px; }
+.card::-webkit-scrollbar-thumb,
+.menu-pane::-webkit-scrollbar-thumb,
+#subList::-webkit-scrollbar-thumb,
+.modal::-webkit-scrollbar-thumb { background: #3d5288; border-radius: 8px; border: 1.5px solid #1a2440; }
+.card::-webkit-scrollbar-thumb:hover,
+.menu-pane::-webkit-scrollbar-thumb:hover { background: #5670b4; }
+.card, .menu-pane, #subList, .modal { scrollbar-width: thin; scrollbar-color: #44598f #121a2e; }
 
 /* ---------------------------------------------------------------- 게임 화면 */
 #stage {
@@ -308,6 +333,14 @@ button {
   touch-action: manipulation;
 }
 .bat-btn:active { transform: scale(0.95); }
+@media (hover: hover) and (pointer: fine) {
+  .bat-btn:hover:not(:disabled) { filter: brightness(1.12); }
+  .bat-btn.atk:hover:not(:disabled) { box-shadow: 0 0 18px rgba(255, 138, 94, 0.45); }
+  .bat-btn.skl:hover:not(:disabled) { box-shadow: 0 0 18px rgba(166, 120, 240, 0.5); }
+  .bat-btn.itm:hover:not(:disabled) { box-shadow: 0 0 18px rgba(73, 192, 138, 0.5); }
+  .bat-btn.run:hover:not(:disabled) { box-shadow: 0 0 18px rgba(130, 150, 210, 0.45); }
+  .sub-item:hover:not(:disabled) { background: #2c3f6f; }
+}
 .bat-btn:disabled { opacity: 0.38; filter: grayscale(0.4); }
 .bat-btn.atk { background: linear-gradient(180deg, #ff8a5e, #d94f3d); border-color: #ffc0a2; }
 .bat-btn.skl { background: linear-gradient(180deg, #a678f0, #6a49c2); border-color: #d7c2ff; }
@@ -468,6 +501,20 @@ button {
   z-index: 9;
 }
 #transition.on { opacity: 1; }
+
+#hitFlash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease-out;
+  z-index: 6;
+  mix-blend-mode: screen;
+}
+#hitFlash.on {
+  opacity: 1;
+  transition: opacity 0.04s ease-in;
+}
 
 #stageHint {
   position: absolute;

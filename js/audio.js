@@ -110,7 +110,11 @@
   function setEnabled(on) {
     enabled = !!on;
     if (master) master.gain.value = enabled ? 0.6 : 0;
-    if (enabled) startBgm(); else stopBgm();
+    if (enabled) {
+      if (ctx) startBgm();
+    } else {
+      stopBgm();
+    }
   }
 
   function unlock() {

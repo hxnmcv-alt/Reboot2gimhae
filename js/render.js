@@ -132,6 +132,14 @@
       ctx.fillStyle = p.waterDeep;
       ctx.fillRect(x, y + 26, TILE, 6);
       ctx.globalAlpha = 1;
+      // 물가 거품 (육지와 맞닿은 가장자리)
+      const rows = zone.rows;
+      const fc = 'rgba(255,255,255,' + (0.34 + 0.16 * Math.sin(time * 2 + tx + ty)) + ')';
+      ctx.fillStyle = fc;
+      if (ty > 0 && rows[ty - 1][tx] !== 'w' && rows[ty - 1][tx] !== 'b') ctx.fillRect(x, y, TILE, 2.5);
+      if (ty < rows.length - 1 && rows[ty + 1][tx] !== 'w' && rows[ty + 1][tx] !== 'b') ctx.fillRect(x, y + TILE - 2.5, TILE, 2.5);
+      if (tx > 0 && rows[ty][tx - 1] !== 'w' && rows[ty][tx - 1] !== 'b') ctx.fillRect(x, y, 2.5, TILE);
+      if (tx < rows[0].length - 1 && rows[ty][tx + 1] !== 'w' && rows[ty][tx + 1] !== 'b') ctx.fillRect(x + TILE - 2.5, y, 2.5, TILE);
     } else if (c === 'b') {
       ctx.fillStyle = p.water;
       ctx.fillRect(x, y, TILE, TILE);
@@ -1035,7 +1043,7 @@
       }
     } else if (obj.kind === 'memorial') {
       const lit = !!flags.memorial;
-      const ready = q && q.id === 'suro' && q.stage === 2 && !lit;
+      const ready = G.zoneId === 'suro' && q && q.stage === 2 && !lit;
       if (lit) drawGlow(ctx, cx, by - 40, 74 + pulse * 8, 'rgba(255,214,110,0.6)', 0.65);
       ctx.fillStyle = 'rgba(0,0,0,0.2)';
       ctx.beginPath();
@@ -1244,6 +1252,76 @@
   }
 
   /* =========================================================
+     분위기 연출 — 지역별 떠다니는 입자, 비네트
+     ========================================================= */
+  function drawAmbient(ctx, zoneId, time, mode) {
+    const N = mode === 'battle' ? 16 : 26;
+    ctx.save();
+    for (let i = 0; i < N; i++) {
+      const s1 = hash(i * 7 + 3, 11);
+      const s2 = hash(i * 13 + 5, 29);
+      const s3 = hash(i * 3 + 1, 47);
+      if (zoneId === 'gusan') {
+        // 흩날리는 꽃잎과 나뭇잎
+        const x = ((s1 * (VW + 120) + time * (18 + s2 * 26)) % (VW + 120)) - 60;
+        const y = ((s2 * (VH + 60) + Math.sin(time * 0.8 + i * 1.7) * 26 + time * 14) % (VH + 60)) - 30;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(time * (0.6 + s3) + i);
+        ctx.globalAlpha = 0.3 + s3 * 0.35;
+        ctx.fillStyle = i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#d8f5a6' : '#ffe27a';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 4 + s3 * 2.5, 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (zoneId === 'bonghwang') {
+        // 피어오르는 불티
+        const x = (s1 * VW + Math.sin(time * 0.6 + i * 2.1) * 24 + VW) % VW;
+        const y = VH - ((s2 * VH + time * (14 + s3 * 26)) % (VH + 40));
+        const tw = 0.5 + 0.5 * Math.sin(time * 3 + i * 1.9);
+        ctx.globalAlpha = (0.22 + s3 * 0.4) * tw;
+        ctx.fillStyle = i % 2 ? '#ffcf7a' : '#ff9a5c';
+        ctx.beginPath();
+        ctx.arc(x, y, 1.6 + s3 * 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (zoneId === 'yeonji') {
+        // 물빛 반짝임
+        const x = ((s1 * (VW + 80) + Math.sin(time * 0.5 + i) * 40 + time * 10) % (VW + 80)) - 40;
+        const y = ((s2 * (VH + 80) + Math.cos(time * 0.7 + i * 1.3) * 30) % (VH + 80)) - 40;
+        const tw = 0.5 + 0.5 * Math.sin(time * 4 + i * 2.3);
+        ctx.globalAlpha = 0.2 + tw * 0.5;
+        ctx.fillStyle = i % 3 === 0 ? '#ffffff' : '#b6f4ff';
+        ctx.beginPath();
+        ctx.arc(x, y, 1.4 + s3 * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        if (i % 4 === 0) drawGlow(ctx, x, y, 10 + s3 * 12, 'rgba(160,235,255,0.55)', 0.5 * tw);
+      } else {
+        // 가야광장 — 금빛 꽃잎
+        const x = (((s1 * (VW + 120) + Math.sin(time * 0.7 + i * 1.5) * 34 - time * (10 + s2 * 18)) % (VW + 120)) + (VW + 120)) % (VW + 120) - 60;
+        const y = ((s2 * (VH + 60) + time * (16 + s3 * 22)) % (VH + 60)) - 30;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(time * (0.5 + s3) + i);
+        ctx.globalAlpha = 0.3 + s3 * 0.35;
+        ctx.fillStyle = i % 3 === 0 ? '#ffe08a' : i % 3 === 1 ? '#ffd36b' : '#f2b85c';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 4 + s3 * 2.5, 2.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawVignette(ctx) {
+    const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.42, VW / 2, VH / 2, VW * 0.74);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(8,12,26,0.34)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VW, VH);
+  }
+
+  /* =========================================================
      오버월드 전체
      ========================================================= */
   function drawOverworld(ctx, G, time) {
@@ -1314,6 +1392,8 @@
     });
 
     ctx.restore();
+    drawVignette(ctx);
+    drawAmbient(ctx, G.zoneId, time, 'overworld');
   }
 
   /* =========================================================
@@ -1603,6 +1683,8 @@
       ctx.stroke();
     }
 
+    drawAmbient(ctx, zone.id, time, 'battle');
+
     // FX
     const enemyAnchor = { x: 668, y: 250 };
     const heroAnchor = { x: 262, y: 330 };
@@ -1666,6 +1748,7 @@
       }
     });
 
+    drawVignette(ctx);
     ctx.restore();
   }
 
