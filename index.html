@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#1b2236">
+  <meta name="description" content="리부트 김해 2025 — 2025년 죽어가는 김해를 살리는 오리지널 2D 탑다운 RPG">
+  <title>리부트 김해 2025 — 죽어가는 김해를 살리는 2D RPG</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="title">
+  <div id="app">
+    <!-- 상단 HUD -->
+    <header id="topbar">
+      <div class="tb-zone">
+        <span class="tb-pin" aria-hidden="true">📍</span>
+        <span id="zoneName">구산동 생태마을</span>
+      </div>
+
+      <div class="tb-recovery" aria-label="김해 회복도">
+        <span class="tb-label">김해 회복도</span>
+        <div id="recoveryBarWrap">
+          <div id="recoveryFill"></div>
+          <span class="tick t1"></span><span class="tick t2"></span><span class="tick t3"></span>
+        </div>
+        <span id="recoveryPct">0%</span>
+      </div>
+
+      <div class="tb-player">
+        <span id="hudLevel" class="hud-lv">Lv.1</span>
+        <div class="hud-bars">
+          <div class="hud-bar hp"><span class="hud-tag">HP</span><div class="hud-track"><div id="hudHpFill"></div></div><span id="hudHpText" class="hud-num">60/60</span></div>
+          <div class="hud-bar mp"><span class="hud-tag">MP</span><div class="hud-track"><div id="hudMpFill"></div></div><span id="hudMpText" class="hud-num">18/18</span></div>
+        </div>
+        <span id="hudGold" class="hud-gold">🪙 60</span>
+      </div>
+
+      <div class="tb-btns">
+        <button type="button" id="btnQuest" class="tb-btn" title="퀘스트">퀘스트</button>
+        <button type="button" id="btnBag" class="tb-btn" title="가방">가방</button>
+        <button type="button" id="btnSave" class="tb-btn" title="저장">저장</button>
+        <button type="button" id="btnSound" class="tb-btn" title="소리">🔊</button>
+      </div>
+    </header>
+
+    <!-- 게임 화면 -->
+    <main id="stage">
+      <canvas id="game" width="960" height="640" aria-label="리부트 김해 2025 게임 화면"></canvas>
+
+      <!-- 배틀: 적 정보 -->
+      <div id="enemyBanner" class="hidden">
+        <div class="enemy-top">
+          <span id="enemyName">안개 두더지</span>
+          <span id="enemyHpText">24/24</span>
+        </div>
+        <div class="enemy-track"><div id="enemyHpFill"></div></div>
+      </div>
+
+      <!-- 배틀: 하단 패널 -->
+      <div id="battleUI" class="hidden">
+        <div class="battle-top">
+          <div id="battlePrompt">무엇을 할까?</div>
+          <div id="battleLog">…</div>
+        </div>
+        <div id="battleActions">
+          <button type="button" id="btnAttack" class="bat-btn atk">⚔ 공격</button>
+          <button type="button" id="btnSkill" class="bat-btn skl">✨ 필살기</button>
+          <button type="button" id="btnItem" class="bat-btn itm">🎒 아이템</button>
+          <button type="button" id="btnRun" class="bat-btn run">🏃 도망</button>
+        </div>
+        <div id="battleSubmenu" class="hidden">
+          <div class="sub-head"><span id="subTitle">필살기</span><button type="button" id="btnSubBack" class="sub-back">뒤로</button></div>
+          <div id="subList"></div>
+        </div>
+      </div>
+
+      <!-- 대화 상자 -->
+      <div id="dialogue" class="hidden">
+        <div id="dlgBox">
+          <div id="dlgSpeaker"></div>
+          <div id="dlgText"></div>
+          <div id="dlgNext" class="hidden">▼</div>
+          <div id="dlgChoices"></div>
+        </div>
+      </div>
+
+      <!-- 토스트 -->
+      <div id="toast"></div>
+      <!-- 화면 전환 페이드 -->
+      <div id="transition"></div>
+      <!-- 데스크톱 조작 힌트 -->
+      <div id="stageHint">이동 WASD / 방향키 · 조사 Space / Enter</div>
+    </main>
+
+    <!-- 모바일 + 공용 컨트롤 -->
+    <section id="controls" aria-label="게임 컨트롤">
+      <div id="dpad">
+        <button type="button" class="dbtn up" id="btnUp" aria-label="위로 이동">▲</button>
+        <button type="button" class="dbtn left" id="btnLeft" aria-label="왼쪽으로 이동">◀</button>
+        <span class="dpad-center" aria-hidden="true"></span>
+        <button type="button" class="dbtn right" id="btnRight" aria-label="오른쪽으로 이동">▶</button>
+        <button type="button" class="dbtn down" id="btnDown" aria-label="아래로 이동">▼</button>
+      </div>
+      <div id="controlsRight">
+        <button type="button" id="btnMenu" class="abtn b" aria-label="메뉴">메뉴</button>
+        <button type="button" id="btnAct" class="abtn a" aria-label="조사">조사</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- 타이틀 화면 -->
+  <div id="titleScreen" class="modal">
+    <div class="title-card">
+      <div class="title-badge">오리지널 2D 탑다운 RPG</div>
+      <h1 class="title-logo">리부트 <span>김해</span> <em>2025</em></h1>
+      <p class="title-sub">죽어가는 도시에 다시 숨을 불어넣어라</p>
+      <p class="title-desc">
+        2025년, 김해. 사람들의 관심이 멀어질수록 <b>'정체의 안개'</b>가 거리를 집어삼킨다.<br>
+        낡은 배지 하나를 쥔 당신은 도시의 네 곳을 돌며 퀘스트를 해결하고,<br>
+        몬스터를 물리치고, <b>김해 회복도</b>를 100%로 되돌려야 한다.
+      </p>
+      <div id="titleSaveInfo" class="title-save hidden"></div>
+      <div class="title-btns">
+        <button type="button" id="btnNewGame" class="big-btn primary">새로 시작하기</button>
+        <button type="button" id="btnContinue" class="big-btn hidden">이어하기</button>
+        <button type="button" id="btnHelp" class="big-btn ghost">조작 방법</button>
+      </div>
+      <p class="title-foot">모든 맵 · 이야기 · 캐릭터 · 그래픽을 코드로 직접 만든 오리지널 게임입니다.</p>
+    </div>
+  </div>
+
+  <!-- 도움말 -->
+  <div id="helpModal" class="modal hidden">
+    <div class="card">
+      <h2>조작 방법 &amp; 게임 안내</h2>
+      <ul class="help-list">
+        <li><b>이동</b> — PC: 방향키 / WASD, 모바일: 화면 아래 방향 패드</li>
+        <li><b>조사 · 대화 · 확인</b> — PC: Space / Enter / E, 모바일: <b>A</b> 버튼 (대화창을 눌러도 됩니다)</li>
+        <li><b>메뉴</b>(퀘스트 · 가방 · 저장) — PC: Esc / M, 모바일: <b>메뉴</b> 버튼</li>
+        <li>지도 위 몬스터에게 닿으면 턴제 배틀이 시작됩니다. <b>공격 · 필살기 · 아이템 · 도망</b> 중에 고르세요.</li>
+        <li>각 지역의 의뢰인(NPC, <b>!</b> 표시)을 만나 퀘스트를 받고 → 몬스터를 처치하고 → 목표물을 조사하고(<b>!</b>) → 의뢰인에게 돌아가면(<b>?</b>) <b>김해 회복도 +25%</b>!</li>
+        <li>체력이 위험하면 상자·상점에서 아이템을 챙기고, 평상·벤치·분식집에서 쉬어 가세요.</li>
+        <li>게임은 자동 저장되며, 상단의 <b>저장</b> 버튼으로 언제든 직접 저장할 수 있습니다.</li>
+      </ul>
+      <div class="card-btns">
+        <button type="button" id="btnHelpClose" class="big-btn primary">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 메뉴 (퀘스트 · 가방) -->
+  <div id="menuModal" class="modal hidden">
+    <div class="card menu-card">
+      <div class="menu-head">
+        <h2>메뉴</h2>
+        <button type="button" id="btnMenuClose" class="x-btn" aria-label="닫기">✕</button>
+      </div>
+      <div class="menu-tabs">
+        <button type="button" id="tabQuest" class="mtab on">퀘스트</button>
+        <button type="button" id="tabBag" class="mtab">가방</button>
+      </div>
+      <div id="questPane" class="menu-pane">
+        <div id="questList"></div>
+      </div>
+      <div id="bagPane" class="menu-pane hidden">
+        <div class="bag-section-title">소지품</div>
+        <div id="bagList"></div>
+        <div class="bag-section-title">주요 아이템</div>
+        <div id="keyList"></div>
+      </div>
+      <div class="menu-foot">
+        <button type="button" id="btnMenuSave" class="big-btn primary">저장하기</button>
+        <button type="button" id="btnMenuLoad" class="big-btn ghost">저장 불러오기</button>
+        <button type="button" id="btnMenuTitle" class="big-btn ghost">저장 후 타이틀로</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 상점 -->
+  <div id="shopModal" class="modal hidden">
+    <div class="card menu-card">
+      <div class="menu-head">
+        <h2 id="shopTitle">잡화점 미소</h2>
+        <button type="button" id="btnShopClose" class="x-btn" aria-label="닫기">✕</button>
+      </div>
+      <div class="shop-top">소지금: <b id="shopGold">0</b> 잼</div>
+      <div id="shopList"></div>
+    </div>
+  </div>
+
+  <!-- 엔딩 -->
+  <div id="endingScreen" class="modal hidden">
+    <div class="card ending-card">
+      <div class="ending-badge">김해 회복도 100%</div>
+      <h2 class="ending-title">리부트 김해 — 완성!</h2>
+      <p class="ending-label">— 김해의 노래 —</p>
+      <p id="endingStory" class="ending-story"></p>
+      <div id="endingStats" class="ending-stats"></div>
+      <div class="card-btns">
+        <button type="button" id="btnEndingContinue" class="big-btn primary">계속 탐험하기</button>
+        <button type="button" id="btnEndingTitle" class="big-btn ghost">타이틀로</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
