@@ -124,7 +124,7 @@ const AccountStore = (function () {
       quest: { activeId: 'q5', prog: 0, doneIds: ['q1', 'q2', 'q3', 'q4'] },
       stats: { kills: 0, elite: 0, boss: 0, deaths: 0, totalDmg: 0, bestDps: 0 },
       pvp: { rating: 1000, wins: 0, losses: 0, streak: 0, best: 1000 },
-      serverId: 1, sound: true, created: Date.now(), savedAt: Date.now(),
+      serverId: 1, sound: true, tutorial: { active: false, step: 0, done: true }, created: Date.now(), savedAt: Date.now(),
     };
   }
   /* ---- pre-seeded special account #2: 10517 / 이승빈 / 0127 (옥황상제 + 도지 악세사리) ---- */
@@ -143,7 +143,7 @@ const AccountStore = (function () {
       quest: { activeId: 'q5', prog: 0, doneIds: ['q1', 'q2', 'q3', 'q4'] },
       stats: { kills: 0, elite: 0, boss: 0, deaths: 0, totalDmg: 0, bestDps: 0 },
       pvp: { rating: 1000, wins: 0, losses: 0, streak: 0, best: 1000 },
-      serverId: 1, sound: true, created: Date.now(), savedAt: Date.now(),
+      serverId: 1, sound: true, tutorial: { active: false, step: 0, done: true }, created: Date.now(), savedAt: Date.now(),
     };
   }
   function ensureSeed() {

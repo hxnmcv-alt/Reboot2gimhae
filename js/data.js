@@ -281,6 +281,318 @@ const JOB_RAW = [
       },
     ],
   },
+  /* =====================================================================
+     v5 신규 7직업 — 거너 · 궁수 · 암살자 · 창기사 · 소환사 · 캐논슈터 · 음유시인
+     각 직업: 기본 스킬 2종 + Lv.20 분기 2갈래 × 3스킬 + Lv.40 세부 2갈래 × 2 + Lv.60 초월
+     ===================================================================== */
+  {
+    id: 'gunner', name: '거너', role: '원거리 연사', tagline: '방아쇠를 당기면 끝난다!',
+    desc: '총탄을 쏟아붓는 원거리 사수. 빠른 연사와 폭발탄으로 중거리에서 적을 제압한다.',
+    color: '#f5c542', hat: 'cap', aura: 'rgba(255,214,90,0.55)', weapon: { kind: 'gun', color: '#ffd24a' },
+    base: { atk: 110000, hp: 1000, mp: 150, crit: 16, def: 8, spd: 1.04, critDmg: 1.85 },
+    skills: [
+      sk({ name: '속사 탄환', type: 'projectile', mult: 1.5, radius: 70, range: 540, mp: 12, cd: 1.0, color: '#ffd24a', desc: '불꽃 튀는 탄환을 빠르게 발사한다.' }),
+      sk({ name: '연발 사격', type: 'multi', hits: 4, mult: 0.7, range: 300, arc: 0.95, mp: 20, cd: 3.5, color: '#ff9a3c', desc: '전방을 향해 4연발을 퍼붓는다.' }),
+    ],
+    branches: [
+      {
+        id: 'musketeer', name: '명사수', aura: 'rgba(255,224,102,0.62)', weapon: { kind: 'gun', color: '#ffe066' },
+        desc: '한 발의 탄환에 모든 것을 거는 저격수.',
+        boost: { atk: 1.46, hp: 1.35, mp: 1.45, crit: 8, def: 5, spd: 0.05 },
+        skills: [
+          sk({ name: '관통 저격', type: 'projectile', mult: 2.3, radius: 60, range: 600, pierce: 3, mp: 16, cd: 1.4, color: '#ffe066', desc: '적을 꿰뚫는 강력한 저격탄을 쏜다.' }),
+          sk({ name: '폭발탄', type: 'projectile', mult: 2.8, radius: 112, range: 520, mp: 24, cd: 4.2, color: '#ff7a3c', desc: '명중하면 크게 폭발하는 탄환을 발사한다.' }),
+          sk({ name: '궁극 저격', type: 'beam', mult: 5.4, length: 680, width: 72, mp: 44, cd: 11, color: '#fff2a8', desc: '전방으로 황금빛 저격 광선을 쏘아낸다.' }),
+        ],
+        next: [
+          { id: 'sniperKing', name: '명사수왕', aura: 'rgba(255,242,168,0.74)', weapon: { kind: 'gun', color: '#fff2a8' }, desc: '천 리 밖의 표적도 맞히는 저격의 정점.', boost: { atk: 1.64, hp: 1.45, mp: 1.55, crit: 12, def: 6, spd: 0.06 },
+            evolve: { q: '천리 저격', w: '섬멸 폭발탄', e: '황금 관통광', color: '#fff2a8', tweak: { e: { width: 90, length: 760 }, w: { radius: 132 } } } },
+          { id: 'gunslinger', name: '건슬링어', aura: 'rgba(255,138,60,0.7)', weapon: { kind: 'gun', color: '#ff8a3c' }, desc: '쌍권총을 번갈아 쏘는 속사 전문가.', boost: { atk: 1.6, hp: 1.4, mp: 1.45, crit: 14, def: 5, spd: 0.1 },
+            evolve: { q: '쌍권총 관통', w: '난사 폭발', e: '블레이즈 레이', color: '#ff8a3c', tweak: { e: { hits: 2, width: 84 }, q: { pierce: 5 } } } },
+        ],
+      },
+      {
+        id: 'launcher', name: '런처', aura: 'rgba(127,216,255,0.62)', weapon: { kind: 'launcher', color: '#7fd8ff' },
+        desc: '유탄과 미사일로 전장을 폭격하는 중화기수.',
+        boost: { atk: 1.52, hp: 1.45, mp: 1.4, crit: 8, def: 8, spd: 0.02 },
+        skills: [
+          sk({ name: '유탄 발사', type: 'projectile', mult: 2.0, radius: 120, range: 520, mp: 16, cd: 1.5, color: '#7fd8ff', desc: '착탄 시 넓게 폭발하는 유탄을 발사한다.' }),
+          sk({ name: '화염 난사', type: 'multi', hits: 5, mult: 0.9, range: 290, arc: 1.05, mp: 24, cd: 4.0, color: '#ff6b4a', desc: '전방에 화염탄을 5연발로 퍼붓는다.' }),
+          sk({ name: '미사일 폭격', type: 'meteors', mult: 2.8, count: 5, radius: 130, range: 520, mp: 46, cd: 12, color: '#ff8a4a', desc: '유도 미사일 5발이 적진을 폭격한다.' }),
+        ],
+        next: [
+          { id: 'missiler', name: '미사일러', aura: 'rgba(255,107,74,0.72)', weapon: { kind: 'launcher', color: '#ff6b4a' }, desc: '포화로 전장을 지우는 미사일의 달인.', boost: { atk: 1.68, hp: 1.55, mp: 1.5, crit: 10, def: 10, spd: 0.04 },
+            evolve: { q: '집속 유탄', w: '폭염 난사', e: '전술 미사일', color: '#ff6b4a', tweak: { e: { count: 6, radius: 150, mult: 3.1 } } } },
+          { id: 'gatlinger', name: '개틀링거', aura: 'rgba(127,216,255,0.74)', weapon: { kind: 'launcher', color: '#7fd8ff' }, desc: '멈추지 않는 탄막으로 적을 쓸어버린다.', boost: { atk: 1.64, hp: 1.5, mp: 1.45, crit: 12, def: 8, spd: 0.08 },
+            evolve: { q: '개틀링 관통', w: '스톰 난사', e: '탄막 폭풍', color: '#7fd8ff', tweak: { e: { count: 7, radius: 122, mult: 3.0 }, w: { hits: 8 } } } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'archer', name: '궁수', role: '원거리 저격', tagline: '바람을 가르는 한 발!',
+    desc: '활과 화살로 원거리에서 적을 노리는 사냥꾼. 관통 화살과 폭풍 사격이 특기다.',
+    color: '#58d68d', hat: 'hood', aura: 'rgba(88,214,141,0.55)', weapon: { kind: 'bow', color: '#7dffb0' },
+    base: { atk: 108000, hp: 980, mp: 140, crit: 18, def: 7, spd: 1.06, critDmg: 1.9 },
+    skills: [
+      sk({ name: '화살 속사', type: 'projectile', mult: 1.55, radius: 60, range: 580, mp: 12, cd: 1.05, color: '#8dffb8', desc: '바람을 가르는 화살을 빠르게 쏜다.' }),
+      sk({ name: '관통 화살', type: 'projectile', mult: 2.2, radius: 54, range: 600, pierce: 4, mp: 20, cd: 3.8, color: '#c8ffda', desc: '여러 적을 꿰뚫는 강화 화살을 발사한다.' }),
+    ],
+    branches: [
+      {
+        id: 'ranger', name: '레인저', aura: 'rgba(125,255,176,0.62)', weapon: { kind: 'bow', color: '#7dffb0' },
+        desc: '폭풍 같은 연사로 전장을 쓸어내는 궁술사.',
+        boost: { atk: 1.48, hp: 1.38, mp: 1.45, crit: 10, def: 5, spd: 0.08 },
+        skills: [
+          sk({ name: '폭풍 화살', type: 'beam', mult: 2.1, length: 560, width: 42, mp: 16, cd: 1.3, color: '#7dffb0', desc: '전방으로 돌풍을 일으키는 화살을 쏜다.' }),
+          sk({ name: '다중 사격', type: 'meteors', mult: 2.5, count: 4, radius: 100, range: 560, mp: 24, cd: 4.5, color: '#b8ffd0', desc: '하늘에서 화살비 4발이 쏟아진다.' }),
+          sk({ name: '천공의 화살', type: 'beam', mult: 5.2, length: 700, width: 82, hits: 2, mp: 44, cd: 11, color: '#d8ffe8', desc: '하늘을 가르는 거대한 화살 광선을 발사한다.' }),
+        ],
+        next: [
+          { id: 'divineArcher', name: '신궁', aura: 'rgba(216,255,232,0.74)', weapon: { kind: 'bow', color: '#d8ffe8' }, desc: '신의 활을 이어받은 전설의 궁수.', boost: { atk: 1.66, hp: 1.48, mp: 1.55, crit: 14, def: 6, spd: 0.09 },
+            evolve: { q: '질풍 화살', w: '화살 폭풍', e: '천상의 일시', color: '#d8ffe8', tweak: { e: { hits: 3, width: 98 }, w: { count: 5 } } } },
+          { id: 'windTracker', name: '바람의 추적자', aura: 'rgba(75,227,200,0.7)', weapon: { kind: 'bow', color: '#4be3c8' }, desc: '바람의 궤적을 읽는 추적의 명수.', boost: { atk: 1.62, hp: 1.42, mp: 1.5, crit: 16, def: 5, spd: 0.14 },
+            evolve: { q: '돌풍 화살', w: '바람의 비', e: '허리케인 샷', color: '#4be3c8', tweak: { w: { count: 6, radius: 116 }, e: { width: 92 } } } },
+        ],
+      },
+      {
+        id: 'beastmaster', name: '비스트마스터', aura: 'rgba(255,179,71,0.62)', weapon: { kind: 'bow', color: '#ffb347' },
+        desc: '맹수와 새를 부려 함께 사냥하는 야성의 궁수.',
+        boost: { atk: 1.5, hp: 1.45, mp: 1.4, crit: 10, def: 8, spd: 0.06 },
+        skills: [
+          sk({ name: '독화살', type: 'projectile', mult: 2.0, radius: 72, range: 560, pierce: 2, mp: 16, cd: 1.3, color: '#a8ff5a', desc: '맹독을 머금은 화살을 쏜다.' }),
+          sk({ name: '매의 습격', type: 'chain', mult: 1.9, targets: 5, range: 500, mp: 22, cd: 4.0, color: '#ffd24a', desc: '훈련된 매들이 최대 5명의 적을 연쇄 공격한다.' }),
+          sk({ name: '야수의 포효', type: 'nova', mult: 5.0, radius: 280, mp: 44, cd: 11, color: '#ffb347', desc: '맹수의 포효가 주변 적들을 뒤흔든다.' }),
+        ],
+        next: [
+          { id: 'beastKing', name: '야수왕', aura: 'rgba(255,210,74,0.72)', weapon: { kind: 'bow', color: '#ffd24a' }, desc: '모든 야수의 왕으로 군림하는 사냥꾼.', boost: { atk: 1.66, hp: 1.6, mp: 1.5, crit: 12, def: 10, spd: 0.07 },
+            evolve: { q: '맹독 화살', w: '맹금 연격', e: '만수의 포효', color: '#ffd24a', tweak: { e: { radius: 322, mult: 5.6 } } } },
+          { id: 'spiritArcher', name: '정령궁수', aura: 'rgba(125,255,200,0.72)', weapon: { kind: 'bow', color: '#7dffc8' }, desc: '자연의 정령과 계약한 신비의 궁수.', boost: { atk: 1.64, hp: 1.46, mp: 1.6, crit: 14, def: 7, spd: 0.1 },
+            evolve: { q: '정령 화살', w: '정령 연쇄', e: '대자연의 분노', color: '#7dffc8', tweak: { e: { radius: 300 }, w: { targets: 7 } } } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'assassin', name: '암살자', role: '고속 암습', tagline: '그림자 속에서 끝낸다!',
+    desc: '단검과 그림자 이동으로 적의 허를 찌르는 암살자. 치명타 확률과 기동력이 뛰어나다.',
+    color: '#9b59b6', hat: 'mask', aura: 'rgba(155,89,182,0.55)', weapon: { kind: 'dagger', color: '#c77dff' },
+    base: { atk: 114000, hp: 950, mp: 120, crit: 24, def: 6, spd: 1.12, critDmg: 2.0 },
+    skills: [
+      sk({ name: '그림자 찌르기', type: 'dashStrike', mult: 2.0, length: 260, width: 72, mp: 12, cd: 1.2, color: '#c77dff', desc: '그림자처럼 파고들어 단검으로 찌른다.' }),
+      sk({ name: '연속 암습', type: 'multi', hits: 4, mult: 0.72, range: 145, arc: 1.2, mp: 18, cd: 3.6, color: '#ff6bd6', desc: '전방에 빠른 연속 암습을 퍼붓는다.' }),
+    ],
+    branches: [
+      {
+        id: 'shadow', name: '그림자', aura: 'rgba(155,89,255,0.64)', weapon: { kind: 'dagger', color: '#9b59ff' },
+        desc: '그림자 그 자체가 되어 적을 베는 암살자.',
+        boost: { atk: 1.5, hp: 1.35, mp: 1.35, crit: 8, def: 5, spd: 0.1 },
+        skills: [
+          sk({ name: '그림자 일섬', type: 'dashStrike', mult: 2.6, length: 340, width: 90, mp: 16, cd: 1.4, color: '#9b59ff', desc: '그림자 속을 가르며 적을 일섬한다.' }),
+          sk({ name: '환영 연격', type: 'multi', hits: 6, mult: 0.95, range: 160, arc: 1.4, mp: 22, cd: 4.0, color: '#c77dff', desc: '환영처럼 6연격을 퍼붓는다.' }),
+          sk({ name: '암흑 폭발', type: 'nova', mult: 5.8, radius: 250, mp: 44, cd: 11, color: '#7a3dff', desc: '그림자 에너지를 폭발시켜 주변을 삼킨다.' }),
+        ],
+        next: [
+          { id: 'shadowLord', name: '그림자 군주', aura: 'rgba(122,61,255,0.74)', weapon: { kind: 'dagger', color: '#7a3dff' }, desc: '어둠의 왕좌에 오른 그림자의 지배자.', boost: { atk: 1.7, hp: 1.46, mp: 1.45, crit: 12, def: 6, spd: 0.12 },
+            evolve: { q: '심연 일섬', w: '무영 연격', e: '암흑 대폭발', color: '#7a3dff', tweak: { e: { radius: 302, mult: 6.2 }, w: { hits: 8 } } } },
+          { id: 'nightExecutioner', name: '밤의 처형자', aura: 'rgba(255,79,168,0.72)', weapon: { kind: 'dagger', color: '#ff4fa8' }, desc: '밤이 오면 반드시 표적을 처형하는 암살자.', boost: { atk: 1.76, hp: 1.4, mp: 1.4, crit: 16, def: 5, spd: 0.14 },
+            evolve: { q: '혈월 일섬', w: '처형 연격', e: '한밤의 폭발', color: '#ff4fa8', tweak: { q: { length: 400 }, e: { radius: 285, critBonus: 20 } } } },
+        ],
+      },
+      {
+        id: 'poisonBlade', name: '독검', aura: 'rgba(125,255,90,0.62)', weapon: { kind: 'dagger', color: '#7dff5a' },
+        desc: '맹독을 바른 단검으로 적을 서서히 무너뜨린다.',
+        boost: { atk: 1.52, hp: 1.4, mp: 1.4, crit: 10, def: 6, spd: 0.08 },
+        skills: [
+          sk({ name: '독칼 연타', type: 'multi', hits: 5, mult: 0.85, range: 150, arc: 1.25, mp: 16, cd: 1.3, color: '#7dff5a', desc: '맹독을 바른 단검으로 5연타를 날린다.' }),
+          sk({ name: '맹독 폭탄', type: 'aoe', mult: 3.0, radius: 170, range: 320, mp: 22, cd: 4.2, color: '#b8ff5a', desc: '맹독 가스를 터뜨려 광범위를 오염시킨다.' }),
+          sk({ name: '독안개 폭발', type: 'nova', mult: 5.6, radius: 270, mp: 44, cd: 11, color: '#5cff8a', desc: '독안개를 폭발시켜 주변을 뒤덮는다.' }),
+        ],
+        next: [
+          { id: 'poisonMaster', name: '독의 대가', aura: 'rgba(92,255,138,0.74)', weapon: { kind: 'dagger', color: '#5cff8a' }, desc: '천하의 독을 다루는 암살의 대가.', boost: { atk: 1.68, hp: 1.5, mp: 1.5, crit: 14, def: 7, spd: 0.1 },
+            evolve: { q: '맹독 연타', w: '치명 독폭탄', e: '독룡의 숨결', color: '#5cff8a', tweak: { e: { radius: 322, mult: 6.2 }, w: { radius: 195 } } } },
+          { id: 'bloodAssassin', name: '혈사', aura: 'rgba(255,45,85,0.72)', weapon: { kind: 'dagger', color: '#ff2d55' }, desc: '피를 즐기는 잔혹한 암살자.', boost: { atk: 1.78, hp: 1.42, mp: 1.4, crit: 18, def: 5, spd: 0.12 },
+            evolve: { q: '혈염 연타', w: '혈폭탄', e: '혈해 폭발', color: '#ff2d55', tweak: { e: { radius: 300, mult: 6.6 }, q: { hits: 7 } } } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'lancer', name: '창기사', role: '돌격 창술', tagline: '긴 창으로 먼저 찌른다!',
+    desc: '긴 창을 이용한 넓은 사거리와 돌격이 강점인 기사. 단단한 방어력과 돌파력으로 전열을 뚫는다.',
+    color: '#4f8fd8', hat: 'plume', aura: 'rgba(90,160,255,0.55)', weapon: { kind: 'lance', color: '#7fb8ff' },
+    base: { atk: 109000, hp: 1300, mp: 110, crit: 12, def: 16, spd: 1.0, critDmg: 1.8 },
+    skills: [
+      sk({ name: '관통 찌르기', type: 'beam', mult: 1.7, length: 330, width: 46, mp: 12, cd: 1.3, color: '#7fb8ff', desc: '전방으로 창을 찔러 관통 타격을 가한다.' }),
+      sk({ name: '연속 창격', type: 'multi', hits: 3, mult: 0.85, range: 178, arc: 1.2, mp: 18, cd: 3.6, color: '#a8d0ff', desc: '창을 빠르게 3번 찔러낸다.' }),
+    ],
+    branches: [
+      {
+        id: 'dragoon', name: '드래군', aura: 'rgba(95,208,255,0.62)', weapon: { kind: 'lance', color: '#5fd0ff' },
+        desc: '용의 기운을 담은 창으로 하늘을 찌르는 기사.',
+        boost: { atk: 1.5, hp: 1.5, mp: 1.35, crit: 8, def: 12, spd: 0.07 },
+        skills: [
+          sk({ name: '용창 돌격', type: 'dashStrike', mult: 2.6, length: 340, width: 96, mp: 16, cd: 1.4, color: '#5fd0ff', desc: '용의 기운을 두르고 앞으로 돌격한다.' }),
+          sk({ name: '회오리 창', type: 'spin', mult: 3.0, radius: 182, mp: 24, cd: 4.5, color: '#7fe0ff', desc: '창을 회오리처럼 휘둘러 주변을 쓸어버린다.' }),
+          sk({ name: '용의 일격', type: 'beam', mult: 6.2, length: 640, width: 110, hits: 2, mp: 44, cd: 11, color: '#8ff0ff', desc: '용의 머리 형상의 거대한 창광을 발사한다.' }),
+        ],
+        next: [
+          { id: 'dragonEmperor', name: '용기사왕', aura: 'rgba(255,210,74,0.74)', weapon: { kind: 'lance', color: '#ffd24a' }, desc: '천공의 용을 다스리는 창기사의 왕.', boost: { atk: 1.68, hp: 1.62, mp: 1.45, crit: 12, def: 14, spd: 0.08 },
+            evolve: { q: '용왕 돌격', w: '폭풍 회오리 창', e: '천룡의 일격', color: '#ffd24a', tweak: { e: { width: 130, length: 720, hits: 3 } } } },
+          { id: 'starDragonLancer', name: '성룡기사', aura: 'rgba(143,240,255,0.74)', weapon: { kind: 'lance', color: '#8ff0ff' }, desc: '별빛 용의 가호를 받은 성스러운 창기사.', boost: { atk: 1.64, hp: 1.6, mp: 1.5, crit: 10, def: 16, spd: 0.09 },
+            evolve: { q: '성룡 돌격', w: '별빛 회오리', e: '성룡의 심판', color: '#8ff0ff', tweak: { e: { width: 122, length: 680 }, w: { radius: 200 } } } },
+        ],
+      },
+      {
+        id: 'holyLancer', name: '성창기사', aura: 'rgba(255,224,102,0.62)', weapon: { kind: 'lance', color: '#ffe066' },
+        desc: '성스러운 창으로 아군을 지키며 적을 심판한다.',
+        boost: { atk: 1.48, hp: 1.6, mp: 1.4, crit: 8, def: 18, spd: 0.04 },
+        skills: [
+          sk({ name: '성창 투척', type: 'projectile', mult: 2.2, radius: 84, range: 520, mp: 16, cd: 1.4, color: '#ffe066', desc: '성스러운 빛의 창을 던져 폭발시킨다.' }),
+          sk({ name: '수호 창격', type: 'nova', mult: 2.5, radius: 200, mp: 24, cd: 4.5, color: '#fff0a0', healPct: 0.08, desc: '창을 내리쳐 주변을 밀어내고 체력을 회복한다.' }),
+          sk({ name: '심판의 창', type: 'beam', mult: 5.8, length: 600, width: 100, mp: 44, cd: 11, color: '#fff6c2', healPct: 0.15, desc: '하늘의 심판이 담긴 거대한 성창을 내린다.' }),
+        ],
+        next: [
+          { id: 'holyLancerKing', name: '성창의 수호자', aura: 'rgba(255,242,168,0.76)', weapon: { kind: 'lance', color: '#fff2a8' }, desc: '성광의 창으로 모두를 지키는 수호 기사.', boost: { atk: 1.62, hp: 1.82, mp: 1.55, crit: 10, def: 22, spd: 0.06 },
+            evolve: { q: '대성창 투척', w: '성역 창격', e: '천상의 심판창', color: '#fff2a8', tweak: { e: { width: 122, length: 680, healPct: 0.2 }, w: { radius: 232 } } } },
+          { id: 'warLancerKing', name: '전장의 창왕', aura: 'rgba(255,138,92,0.72)', weapon: { kind: 'lance', color: '#ff8a5c' }, desc: '전장을 호령하는 창술의 지배자.', boost: { atk: 1.74, hp: 1.7, mp: 1.45, crit: 14, def: 18, spd: 0.09 },
+            evolve: { q: '홍염 창 투척', w: '전장의 창격', e: '창왕의 심판', color: '#ff8a5c', tweak: { e: { width: 118, length: 660, mult: 6.6 } } } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'summoner', name: '소환사', role: '정령 소환', tagline: '정령이여, 내 부름에 응하라!',
+    desc: '정령과 망령을 소환해 싸우는 마도사. 연쇄 마법과 광역 소환으로 전장을 장악한다.',
+    color: '#2ec4b6', hat: 'circlet', aura: 'rgba(46,196,182,0.55)', weapon: { kind: 'tome', color: '#5ff0e0' },
+    base: { atk: 106000, hp: 1020, mp: 240, crit: 12, def: 8, spd: 0.98, critDmg: 1.85 },
+    skills: [
+      sk({ name: '정령탄', type: 'projectile', mult: 1.6, radius: 86, range: 520, mp: 14, cd: 1.3, color: '#5ff0e0', desc: '정령의 기운을 담은 마력탄을 발사한다.' }),
+      sk({ name: '정령 연쇄', type: 'chain', mult: 1.9, targets: 5, range: 460, mp: 22, cd: 4.5, color: '#8dffd8', desc: '정령의 힘이 최대 5명의 적들을 연쇄한다.' }),
+    ],
+    branches: [
+      {
+        id: 'elementalist', name: '정령술사', aura: 'rgba(95,240,224,0.62)', weapon: { kind: 'tome', color: '#5ff0e0' },
+        desc: '불·물·바람 정령을 자유로이 부리는 소환사.',
+        boost: { atk: 1.48, hp: 1.4, mp: 1.65, crit: 8, def: 6, spd: 0.04 },
+        skills: [
+          sk({ name: '불 정령 소환', type: 'meteors', mult: 2.5, count: 4, radius: 120, range: 500, mp: 26, cd: 5.5, color: '#ff8a3c', desc: '불 정령 4기가 적진에 떨어진다.' }),
+          sk({ name: '물 정령 파동', type: 'chain', mult: 2.2, targets: 6, range: 480, mp: 24, cd: 4.5, color: '#6fd6ff', desc: '물 정령의 파동이 적들을 연쇄한다.' }),
+          sk({ name: '대정령 강림', type: 'nova', mult: 6.0, radius: 290, mp: 48, cd: 12, color: '#b8fff0', desc: '대정령이 강림해 거대한 파동을 일으킨다.' }),
+        ],
+        next: [
+          { id: 'spiritKing', name: '정령왕', aura: 'rgba(184,255,240,0.74)', weapon: { kind: 'tome', color: '#b8fff0' }, desc: '모든 정령을 다스리는 정령계의 왕.', boost: { atk: 1.64, hp: 1.55, mp: 1.9, crit: 10, def: 8, spd: 0.06 },
+            evolve: { q: '정령왕의 유성', w: '대정령 연쇄', e: '정령왕 강림', color: '#b8fff0', tweak: { e: { radius: 340, mult: 6.5 }, w: { targets: 8 } } } },
+          { id: 'elementalLord', name: '원소소환사', aura: 'rgba(255,178,60,0.72)', weapon: { kind: 'tome', color: '#ffb23c' }, desc: '원소 그 자체를 소환하는 극한의 마도사.', boost: { atk: 1.72, hp: 1.48, mp: 1.9, crit: 12, def: 7, spd: 0.08 },
+            evolve: { q: '원소 유성우', w: '속성 대연쇄', e: '원소 대폭발', color: '#ffb23c', tweak: { q: { count: 6, radius: 140 }, e: { radius: 320, mult: 6.3 } } } },
+        ],
+      },
+      {
+        id: 'necromancer', name: '망령술사', aura: 'rgba(176,107,255,0.64)', weapon: { kind: 'tome', color: '#b06bff' },
+        desc: '망령과 해골을 불러내 전장을 지배하는 사령술사.',
+        boost: { atk: 1.52, hp: 1.42, mp: 1.65, crit: 10, def: 6, spd: 0.05 },
+        skills: [
+          sk({ name: '망령 화살', type: 'projectile', mult: 2.0, radius: 76, range: 520, pierce: 2, mp: 16, cd: 1.3, color: '#b06bff', desc: '망령의 혼을 담은 화살을 발사한다.' }),
+          sk({ name: '해골 폭발', type: 'aoe', mult: 2.9, radius: 170, range: 380, mp: 24, cd: 4.5, color: '#c77dff', desc: '해골이 터져 주변을 영혼 불꽃으로 태운다.' }),
+          sk({ name: '망령 군단', type: 'meteors', mult: 2.9, count: 6, radius: 130, range: 520, mp: 48, cd: 12, color: '#8a5cff', desc: '망령 군단 6기가 적진을 뒤덮는다.' }),
+        ],
+        next: [
+          { id: 'wraithKing', name: '망령왕', aura: 'rgba(199,125,255,0.74)', weapon: { kind: 'tome', color: '#c77dff' }, desc: '망령들의 왕좌에 오른 사령술의 정점.', boost: { atk: 1.68, hp: 1.56, mp: 1.9, crit: 12, def: 8, spd: 0.07 },
+            evolve: { q: '망령왕 화살', w: '혼백 폭발', e: '망령 군단 소환', color: '#c77dff', tweak: { e: { count: 8, radius: 140, mult: 3.1 } } } },
+          { id: 'soulReaper', name: '사령술사', aura: 'rgba(255,92,140,0.72)', weapon: { kind: 'tome', color: '#ff5c8c' }, desc: '영혼을 수확하는 붉은 사령술사.', boost: { atk: 1.74, hp: 1.48, mp: 1.85, crit: 14, def: 7, spd: 0.08 },
+            evolve: { q: '원혼 화살', w: '영혼 폭발', e: '사령 군단', color: '#ff5c8c', tweak: { e: { count: 7, radius: 155, mult: 3.2 }, q: { pierce: 4 } } } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cannon', name: '캐논슈터', role: '화력 폭격', tagline: '한 방의 포격이 전장을 바꾼다!',
+    desc: '거대한 대포를 메고 다니는 해적 출신 포격수. 묵직한 범위 폭발로 적을 한꺼번에 날려버린다.',
+    color: '#e0703a', hat: 'bandana', aura: 'rgba(224,112,58,0.55)', weapon: { kind: 'cannon', color: '#ff8a4a' },
+    base: { atk: 122000, hp: 1350, mp: 130, crit: 10, def: 14, spd: 0.94, critDmg: 1.9 },
+    skills: [
+      sk({ name: '포탄 발사', type: 'projectile', mult: 2.0, radius: 112, range: 500, mp: 14, cd: 1.5, color: '#ff8a4a', desc: '거대한 포탄을 발사해 폭발시킨다.' }),
+      sk({ name: '산탄 폭발', type: 'aoe', mult: 2.8, radius: 172, range: 320, mp: 22, cd: 4.2, color: '#ffd24a', desc: '대지를 향해 산탄을 쏘아 폭발시킨다.' }),
+    ],
+    branches: [
+      {
+        id: 'cannonMaster', name: '캐논마스터', aura: 'rgba(255,138,74,0.64)', weapon: { kind: 'cannon', color: '#ff8a4a' },
+        desc: '대포 한 자루로 함대를 침몰시키는 포격의 달인.',
+        boost: { atk: 1.52, hp: 1.5, mp: 1.4, crit: 8, def: 12, spd: 0.02 },
+        skills: [
+          sk({ name: '대포 연사', type: 'multi', hits: 3, mult: 1.0, range: 320, arc: 0.95, mp: 16, cd: 1.4, color: '#ff8a4a', desc: '대포를 연이어 발사해 전방을 폭격한다.' }),
+          sk({ name: '폭렬탄', type: 'aoe', mult: 3.4, radius: 192, range: 360, mp: 26, cd: 4.8, color: '#ff5c3c', desc: '강력한 폭렬탄이 넓은 범위를 불태운다.' }),
+          sk({ name: '궁극 포격', type: 'beam', mult: 6.0, length: 620, width: 132, mp: 46, cd: 12, color: '#ffd24a', desc: '전방으로 거대한 포격 광선을 발사한다.' }),
+        ],
+        next: [
+          { id: 'admiral', name: '해군 대장', aura: 'rgba(255,210,74,0.74)', weapon: { kind: 'cannon', color: '#ffd24a' }, desc: '바다를 호령하는 해군 최고 사령관.', boost: { atk: 1.7, hp: 1.66, mp: 1.5, crit: 12, def: 14, spd: 0.04 },
+            evolve: { q: '함포 연사', w: '함대 폭격', e: '대장의 포격', color: '#ffd24a', tweak: { e: { width: 150, length: 700, hits: 2 }, w: { radius: 220 } } } },
+          { id: 'bombKing', name: '폭탄왕', aura: 'rgba(255,92,60,0.72)', weapon: { kind: 'cannon', color: '#ff5c3c' }, desc: '폭발 그 자체를 사랑하는 폭탄의 왕.', boost: { atk: 1.8, hp: 1.54, mp: 1.45, crit: 16, def: 10, spd: 0.06 },
+            evolve: { q: '연쇄 폭탄', w: '대폭렬탄', e: '최후의 폭격', color: '#ff5c3c', tweak: { e: { width: 140, length: 660, mult: 6.6 }, w: { radius: 226 } } } },
+        ],
+      },
+      {
+        id: 'pirate', name: '해적', aura: 'rgba(79,227,255,0.62)', weapon: { kind: 'cutlass', color: '#4be3ff' },
+        desc: '커틀러스를 휘두르며 함포를 부르는 자유로운 해적.',
+        boost: { atk: 1.5, hp: 1.45, mp: 1.4, crit: 10, def: 8, spd: 0.09 },
+        skills: [
+          sk({ name: '해적 돌격', type: 'dashStrike', mult: 2.3, length: 300, width: 92, mp: 16, cd: 1.4, color: '#4be3ff', desc: '커틀러스를 들고 거칠게 돌격한다.' }),
+          sk({ name: '연속 베기', type: 'multi', hits: 4, mult: 0.85, range: 162, arc: 1.35, mp: 20, cd: 3.8, color: '#8ff0ff', desc: '커틀러스로 4번 연속 베어낸다.' }),
+          sk({ name: '폭풍의 함포', type: 'meteors', mult: 3.0, count: 5, radius: 140, range: 520, mp: 46, cd: 12, color: '#4be3ff', desc: '폭풍 같은 함포 사격이 5곳에 쏟아진다.' }),
+        ],
+        next: [
+          { id: 'pirateKing', name: '해적왕', aura: 'rgba(255,210,74,0.74)', weapon: { kind: 'cutlass', color: '#ffd24a' }, desc: '모든 바다가 인정하는 해적의 왕.', boost: { atk: 1.68, hp: 1.6, mp: 1.5, crit: 14, def: 10, spd: 0.11 },
+            evolve: { q: '왕의 돌격', w: '폭풍 베기', e: '해적왕의 함포', color: '#ffd24a', tweak: { e: { count: 7, radius: 150, mult: 3.2 }, w: { hits: 6 } } } },
+          { id: 'stormPirate', name: '폭풍의 해적', aura: 'rgba(75,227,255,0.74)', weapon: { kind: 'cutlass', color: '#4be3ff' }, desc: '폭풍우를 몰고 다니는 유령선의 선장.', boost: { atk: 1.66, hp: 1.52, mp: 1.55, crit: 12, def: 8, spd: 0.16 },
+            evolve: { q: '질풍 돌격', w: '폭풍우 연격', e: '뇌우 함포', color: '#4be3ff', tweak: { e: { count: 6, radius: 160, mult: 3.3 }, q: { length: 380 } } } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'bard', name: '음유시인', role: '소리 마법', tagline: '노래로 적을 부수고 아군을 살린다!',
+    desc: '현악기와 노래로 소리 마법을 부리는 음유시인. 공격과 동시에 자신을 회복시키는 곡을 연주한다.',
+    color: '#ff6fa5', hat: 'featherhat', aura: 'rgba(255,111,165,0.55)', weapon: { kind: 'lute', color: '#ffb0d0' },
+    base: { atk: 102000, hp: 1100, mp: 220, crit: 12, def: 8, spd: 1.02, critDmg: 1.85 },
+    skills: [
+      sk({ name: '음파 화살', type: 'projectile', mult: 1.5, radius: 84, range: 520, mp: 12, cd: 1.15, color: '#ff8ac0', desc: '맑은 음파를 화살처럼 날려 적을 울린다.' }),
+      sk({ name: '공명 파동', type: 'nova', mult: 1.9, radius: 182, mp: 22, cd: 4.5, color: '#ffd0e8', healPct: 0.08, desc: '공명 파동으로 주변을 울리고 체력을 회복한다.' }),
+    ],
+    branches: [
+      {
+        id: 'sorcerer', name: '음률사', aura: 'rgba(255,138,192,0.64)', weapon: { kind: 'lute', color: '#ff8ac0' },
+        desc: '아름다운 선율을 파괴의 소리 마법으로 바꾸는 음유시인.',
+        boost: { atk: 1.48, hp: 1.42, mp: 1.65, crit: 8, def: 6, spd: 0.05 },
+        skills: [
+          sk({ name: '고음 파열', type: 'beam', mult: 2.1, length: 480, width: 62, mp: 16, cd: 1.2, color: '#ff8ac0', desc: '전방으로 고음의 음파 빔을 쏘아낸다.' }),
+          sk({ name: '화음 폭풍', type: 'spin', mult: 3.0, radius: 186, mp: 26, cd: 4.8, color: '#ffb0d0', desc: '화음을 휘둘러 주변에 소리 폭풍을 일으킨다.' }),
+          sk({ name: '심포니 노바', type: 'nova', mult: 5.8, radius: 290, mp: 46, cd: 12, color: '#ffd0e8', healPct: 0.1, desc: '웅장한 교향곡이 폭발하며 주변을 정화한다.' }),
+        ],
+        next: [
+          { id: 'grandMusician', name: '대음률사', aura: 'rgba(255,208,232,0.76)', weapon: { kind: 'lute', color: '#ffd0e8' }, desc: '모든 소리를 다루는 음률의 대가.', boost: { atk: 1.64, hp: 1.56, mp: 1.9, crit: 10, def: 8, spd: 0.07 },
+            evolve: { q: '천상의 고음', w: '대화음 폭풍', e: '신의 심포니', color: '#ffd0e8', tweak: { e: { radius: 340, mult: 6.3 }, w: { radius: 206 } } } },
+          { id: 'ruinConductor', name: '파멸의 지휘자', aura: 'rgba(199,125,255,0.74)', weapon: { kind: 'lute', color: '#c77dff' }, desc: '파멸의 선율을 지휘하는 금단의 음악가.', boost: { atk: 1.74, hp: 1.48, mp: 1.85, crit: 14, def: 7, spd: 0.09 },
+            evolve: { q: '파멸의 음파', w: '광폭 화음', e: '종말의 교향곡', color: '#c77dff', tweak: { e: { radius: 320, mult: 6.7 }, q: { width: 76 } } } },
+        ],
+      },
+      {
+        id: 'warDrummer', name: '전장의 악사', aura: 'rgba(255,179,71,0.64)', weapon: { kind: 'lute', color: '#ffb347' },
+        desc: '전투의 북소리로 적을 뒤흔들고 아군을 북돋운다.',
+        boost: { atk: 1.5, hp: 1.5, mp: 1.5, crit: 10, def: 10, spd: 0.06 },
+        skills: [
+          sk({ name: '북소리 충격', type: 'aoe', mult: 2.8, radius: 182, range: 300, mp: 22, cd: 3.8, color: '#ffb347', desc: '큰북을 울려 적진에 충격파를 보낸다.' }),
+          sk({ name: '전투의 함성', type: 'nova', mult: 2.4, radius: 212, mp: 26, cd: 5.0, color: '#ffd24a', atkBuff: 0.2, buffDur: 6, desc: '함성을 질러 주변을 울리고 공격력을 높인다.' }),
+          sk({ name: '최후의 행진곡', type: 'meteors', mult: 2.7, count: 5, radius: 140, range: 500, mp: 44, cd: 11, color: '#ff9a3c', healPct: 0.08, desc: '행진곡의 박자에 맞춰 5발의 음파 폭탄이 떨어진다.' }),
+        ],
+        next: [
+          { id: 'legendaryBard', name: '전설의 악사', aura: 'rgba(255,210,74,0.74)', weapon: { kind: 'lute', color: '#ffd24a' }, desc: '전설로 남은 영웅들의 노래를 부르는 악사.', boost: { atk: 1.66, hp: 1.66, mp: 1.65, crit: 12, def: 12, spd: 0.08 },
+            evolve: { q: '영웅의 북소리', w: '전설의 함성', e: '불멸의 행진곡', color: '#ffd24a', tweak: { e: { count: 7, radius: 155, mult: 3.0 }, w: { atkBuff: 0.3, buffDur: 8 } } } },
+          { id: 'warCommander', name: '전쟁의 지휘관', aura: 'rgba(255,107,74,0.72)', weapon: { kind: 'lute', color: '#ff6b4a' }, desc: '노랫소리 하나로 전쟁을 지휘하는 사령관.', boost: { atk: 1.74, hp: 1.58, mp: 1.6, crit: 14, def: 10, spd: 0.08 },
+            evolve: { q: '심판의 북소리', w: '지휘관의 함성', e: '최후의 행진곡', color: '#ff6b4a', tweak: { e: { count: 6, radius: 170, mult: 3.2 }, q: { radius: 214 } } } },
+        ],
+      },
+    ],
+  },
 ];
 
 function deriveSkills(src, ev, mult, cdScale) {
@@ -305,7 +617,7 @@ const JOBS = (function buildJobs() {
   JOB_RAW.forEach(function (line) {
     const base = {
       id: line.id, lineId: line.id, stage: 0, name: line.name, role: line.role, desc: line.desc, tagline: line.tagline,
-      color: line.color, aura: line.aura, weapon: line.weapon, base: line.base, skills: line.skills,
+      color: line.color, aura: line.aura, weapon: line.weapon, base: line.base, skills: line.skills, hat: line.hat || null,
       boost: { atk: 1, hp: 1, mp: 1, crit: 0, def: 0, spd: 0 },
       next: line.branches.map(function (b) { return line.id + '.' + b.id; }),
       depth: 1, pathNames: [line.name],
@@ -315,7 +627,7 @@ const JOBS = (function buildJobs() {
       const id1 = line.id + '.' + b.id;
       const n1 = {
         id: id1, lineId: line.id, stage: 1, name: b.name, role: line.role, desc: b.desc,
-        color: line.color, aura: b.aura, weapon: b.weapon, base: line.base, skills: b.skills, boost: b.boost,
+        color: line.color, aura: b.aura, weapon: b.weapon, base: line.base, skills: b.skills, boost: b.boost, hat: line.hat || null,
         next: (b.next || []).map(function (s) { return id1 + '.' + s.id; }),
         parent: line.id, depth: 2, pathNames: [line.name, b.name],
         branchColor: b.evolve ? b.evolve.color : line.color,
@@ -326,7 +638,7 @@ const JOBS = (function buildJobs() {
         const skills2 = deriveSkills(b.skills, s.evolve, 1.55, 0.92);
         const n2 = {
           id: id2, lineId: line.id, stage: 2, name: s.name, role: line.role, desc: s.desc,
-          color: s.evolve.color, aura: s.aura, weapon: s.weapon, base: line.base, skills: skills2, boost: s.boost,
+          color: s.evolve.color, aura: s.aura, weapon: s.weapon, base: line.base, skills: skills2, boost: s.boost, hat: line.hat || null,
           next: [id2 + '.transcend'], parent: id1, depth: 3, pathNames: [line.name, b.name, s.name],
         };
         nodes[id2] = n2;
@@ -343,7 +655,7 @@ const JOBS = (function buildJobs() {
         const n3 = {
           id: id3, lineId: line.id, stage: 3, name: '초월 ' + s.name, role: line.role,
           desc: '한계를 넘어선 초월의 경지. 모든 스킬이 초월급으로 각성한다.',
-          color: '#fff4c2', aura: 'rgba(255,240,170,0.78)', weapon: s.weapon, base: line.base, skills: skills3,
+          color: '#fff4c2', aura: 'rgba(255,240,170,0.78)', weapon: s.weapon, base: line.base, skills: skills3, hat: line.hat || null,
           boost: { atk: 2.0, hp: 2.0, mp: 1.7, crit: 12, def: 12, spd: 0.06 },
           next: [], parent: id2, depth: 4, pathNames: [line.name, b.name, s.name, '초월'], transcend: true,
         };
@@ -602,18 +914,29 @@ const EGGS = [
 const EGG_BY_ID = {};
 EGGS.forEach(function (e) { EGG_BY_ID[e.id] = e; });
 
-function rollPetFromEgg(eggId, rnd) {
+function isSpecialAccount(acc) { return !!acc && (String(acc.studentId || '') === '10327' || String(acc.studentId || '') === '10517'); }
+function rollPetFromEgg(eggId, rnd, allowMyth) {
   const egg = EGG_BY_ID[eggId];
   rnd = rnd || Math.random;
+  const includeMyth = allowMyth !== false;
+  const odds = eggOddsFor(egg, includeMyth);
+  const tiers = includeMyth ? ['rare', 'epic', 'legend', 'myth'] : ['rare', 'epic', 'legend'];
   let r = rnd() * 100, acc = 0, tier = 'rare';
-  for (const t of ['rare', 'epic', 'legend', 'myth']) {
-    acc += egg.odds[t];
+  for (const t of tiers) {
+    acc += odds[t];
     if (r < acc) { tier = t; break; }
   }
   const pool = PETS_BY_TIER[tier];
   const id = pool[Math.floor(rnd() * pool.length) % pool.length];
   return { pet: PET_BY_ID[id], tier: tier };
 }
+/* v5: 특별(사신수) 등급은 특별 계정(10327·10517)에만 노출된다. 일반 계정은 역사 확률을 전설로 합산. */
+function eggOddsFor(egg, includeMyth) {
+  const o = egg.odds;
+  if (includeMyth) return { rare: o.rare, epic: o.epic, legend: o.legend, myth: o.myth };
+  return { rare: o.rare, epic: o.epic, legend: o.legend + (o.myth || 0) };
+}
+function visiblePetsFor(acc) { return isSpecialAccount(acc) ? PETS : PETS.filter(function (p) { return p.tier !== 'myth'; }); }
 
 /* ------------------------------------------------------------- monsters */
 const MONSTERS = {
@@ -657,7 +980,7 @@ const SERVERS = [
   {
     id: 1, name: '구산동', title: '1서버', tag: '한적한 시골 들판', color: '#5bbf6a', accent: '#3f9e57',
     desc: '논과 들판이 펼쳐진 포근한 시골 채널. 몬스터가 한가로워 초보 모험가에게 딱 좋다.',
-    buffs: { exp: 0.05, gold: 0.05, density: 1.0 }, buffText: 'EXP +5% · GOLD +5% · 몬스터 밀도 ×1.0', online: 1248, flavor: 'leaf', boss: 'suroKing',
+    buffs: { exp: 0.05, gold: 0.05, density: 1.0 }, buffText: 'EXP +5% · GOLD +5% · 몬스터 밀도 ×1.0', flavor: 'leaf', boss: 'suroKing',
     zones: {
       safe: { name: '김해 수련광장', subtitle: '안전지대', ground: '#84b85e', groundAlt: '#7cae57', path: '#d9c38f', border: '#8a5a32' },
       normal: { name: '구산동 들판', ground: '#8fc262', groundAlt: '#86b95a', path: '#dcc793', border: '#7d5a38' },
@@ -669,7 +992,7 @@ const SERVERS = [
   {
     id: 2, name: '삼계동', title: '2서버', tag: '활기찬 신도시 채널', color: '#ff8fb3', accent: '#e05a8a',
     desc: '공원 언덕에 벚꽃잎이 날리는 인기 채널. 몬스터가 많아 경험치를 빨리 모으기 좋다.',
-    buffs: { exp: 0.10, gold: 0.0, density: 1.3 }, buffText: 'EXP +10% · 몬스터 밀도 ×1.3', online: 2874, flavor: 'petal', boss: 'fogLord',
+    buffs: { exp: 0.10, gold: 0.0, density: 1.3 }, buffText: 'EXP +10% · 몬스터 밀도 ×1.3', flavor: 'petal', boss: 'fogLord',
     zones: {
       safe: { name: '김해 수련광장', subtitle: '안전지대', ground: '#86bd62', groundAlt: '#7eb45a', path: '#e2c9a6', border: '#8a5a32' },
       normal: { name: '삼계동 공원 언덕', ground: '#93c95f', groundAlt: '#89bf58', path: '#e9d3b0', border: '#7d5a38' },
@@ -681,7 +1004,7 @@ const SERVERS = [
   {
     id: 3, name: '내외동', title: '3서버', tag: '전통시장 활기 채널', color: '#ffb347', accent: '#e08a1e',
     desc: '등불이 환한 전통시장 채널. 골드 수익이 15% 높아 장비와 펫을 모으기 좋다.',
-    buffs: { exp: 0.0, gold: 0.15, density: 1.1 }, buffText: 'GOLD +15% · 몬스터 밀도 ×1.1', online: 2096, flavor: 'lantern', boss: 'smithGhost',
+    buffs: { exp: 0.0, gold: 0.15, density: 1.1 }, buffText: 'GOLD +15% · 몬스터 밀도 ×1.1', flavor: 'lantern', boss: 'smithGhost',
     zones: {
       safe: { name: '김해 수련광장', subtitle: '안전지대', ground: '#8ab85e', groundAlt: '#81ae56', path: '#e0c28a', border: '#8a5a32' },
       normal: { name: '내외동 시장 길', ground: '#9bc166', groundAlt: '#91b75c', path: '#e6c58f', border: '#7d5a38' },
@@ -693,6 +1016,13 @@ const SERVERS = [
 ];
 const SERVER_BY_ID = {};
 SERVERS.forEach(function (s) { SERVER_BY_ID[s.id] = s; });
+
+/* v5: 가짜 접속자 수 완전 제거. CFG.FIREBASE_URL이 있으면 실시간 presence 동기화, 없으면 로컬 플레이로 정직하게 표시. */
+function onlineConnected() { return !!(CFG.FIREBASE_URL && String(CFG.FIREBASE_URL).trim()); }
+function onlineStatusText(count) {
+  if (!onlineConnected()) return '실시간 접속자: DB 미연결 (로컬 플레이)';
+  return '실시간 접속자: ' + fmtNum(Number(count) || 0) + '명 · 실시간 플레이어 동기화 중';
+}
 
 /* ---------------------------------------------------------------- quests */
 const QUESTS = [
@@ -908,6 +1238,13 @@ const CHALLENGERS = [
   { name: '야간 자습 감독관', title: '구산중의 전설', nodeId: 'healer.battleSage.holyWarrior', color: '#ff8c5a' },
   { name: '가야의 후예', title: '금관의 수호자', nodeId: 'tank.guardian.fortressKeeper', color: '#58d68d' },
   { name: '수련장 선배', title: '초월의 경지', nodeId: 'fighter.berserker.bloodWarrior', color: '#ff2d55' },
+  { name: '들판의 총잡이', title: '황금 탄환', nodeId: 'gunner.musketeer.sniperKing', color: '#ffe066' },
+  { name: '바람의 궁수', title: '숲의 저격수', nodeId: 'archer.ranger.divineArcher', color: '#7dffb0' },
+  { name: '한밤의 암살자', title: '그림자 칼날', nodeId: 'assassin.shadow.shadowLord', color: '#9b59ff' },
+  { name: '폭풍의 창기사', title: '용창의 주인', nodeId: 'lancer.dragoon.dragonEmperor', color: '#5fd0ff' },
+  { name: '대정령 소환사', title: '정령계의 왕', nodeId: 'summoner.elementalist.spiritKing', color: '#5ff0e0' },
+  { name: '폭격의 해적', title: '함포의 달인', nodeId: 'cannon.cannonMaster.admiral', color: '#ffd24a' },
+  { name: '전설의 음유시인', title: '전장의 노래', nodeId: 'bard.sorcerer.grandMusician', color: '#ff8ac0' },
 ];
 
 /* NPC guide dialogues */

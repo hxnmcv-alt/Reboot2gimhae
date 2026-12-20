@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141226">
-  <meta name="description" content="리부트 김해: 각성 v4 — 실시간 액션 RPG. Lv.300, 제천대성·옥황상제 4단 초월, 도지·카라칼 악세사리, 사신수 펫, PVP 온라인 아레나, 김수로왕·김해구산중학교 최종 보스!">
-  <title>리부트 김해: 각성 v4 — 실시간 액션 RPG</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <meta name="description" content="리부트 김해: 각성 v5 — 실시간 액션 RPG. 12개 직업, Lv.300, 간편한 모바일 조작, PVP 온라인 아레나, 김수로왕·김해구산중학교 최종 보스!">
+  <title>리부트 김해: 각성 v5 — 실시간 액션 RPG</title>
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body data-screen="title" data-orient="portrait">
   <canvas id="game" aria-label="리부트 김해: 각성 게임 화면"></canvas>
@@ -66,15 +66,26 @@
 
     <div id="toastWrap"></div>
 
-    <!-- 가상 조이스틱 -->
-    <div id="joyZone" aria-label="이동 조이스틱">
-      <div id="joyBase">
-        <span class="joy-arrow up">▲</span><span class="joy-arrow left">◀</span><span class="joy-arrow right">▶</span><span class="joy-arrow down">▼</span>
-        <div id="joyKnob"></div>
+    <!-- 튜토리얼 (Lv.1 → Lv.5) -->
+    <div id="tutorialBox" class="tutorial-box hidden" role="status" aria-live="polite">
+      <div class="tut-head">
+        <span class="tut-badge">🎓 튜토리얼 <em>Lv.1 → Lv.5</em></span>
+        <span id="tutStepNum" class="tut-stepnum">1 / 5</span>
+        <button type="button" id="btnTutSkip" class="tut-skip">튜토리얼 스킵 (Skip) ⏭</button>
       </div>
+      <div id="tutTitle" class="tut-title">이동하기</div>
+      <div id="tutDesc" class="tut-desc">조이스틱이나 WASD/방향키로 이리저리 움직여 보세요!</div>
+      <div class="tut-bar"><div id="tutFill"></div></div>
     </div>
 
-    <!-- 액션 버튼 -->
+    <!-- 가상 조이스틱 (왼쪽 하단 고정 · 로블록스식 360° 아날로그) -->
+    <div id="joyZone" aria-label="이동 조이스틱"></div>
+    <div id="joyBase" aria-label="이동 조이스틱">
+      <span class="joy-arrow up">▲</span><span class="joy-arrow left">◀</span><span class="joy-arrow right">▶</span><span class="joy-arrow down">▼</span>
+      <div id="joyKnob"></div>
+    </div>
+
+    <!-- 액션 버튼 (드래그로 배치 커스텀 가능) -->
     <div id="actions">
       <button type="button" id="btnInteract" class="abtn ctx hidden"><span class="ic">💬</span><span class="lb">대화</span></button>
       <button type="button" class="abtn small pot" id="btnPotion"><span class="ic">🧪</span><span class="lb">물약</span><span class="ct" id="potionCount">0</span><span class="key">1</span><span class="cd" id="potionCd"></span></button>
@@ -86,6 +97,13 @@
     </div>
 
     <div id="desktopHint">이동 WASD/방향키 · 공격 Space/클릭 · 스킬 Q W E · 구르기 D · 물약 1 · 대화 F · 지도 M</div>
+
+    <!-- 버튼 배치 편집 바 -->
+    <div id="layoutEditBar" class="layout-edit-bar hidden">
+      <span class="leb-txt">🎮 버튼을 드래그해 원하는 위치에 놓으세요</span>
+      <button type="button" id="btnLayoutDone" class="leb-btn ok">✅ 완료</button>
+      <button type="button" id="btnLayoutCancel" class="leb-btn">취소</button>
+    </div>
   </div>
 
   <div id="dialogue" class="hidden">
@@ -105,15 +123,14 @@
     <div class="title-rays" aria-hidden="true"></div>
     <div class="title-inner">
       <div class="title-crown" aria-hidden="true">✦ ⚜ ✦</div>
-      <div class="title-badge">👑 실시간 액션 RPG · v4 대규모 업데이트</div>
+      <div class="title-badge">👑 실시간 액션 RPG · v5 초고퀄 업데이트</div>
       <h1 class="logo"><span class="l1">리부트</span> <span class="l2">김해</span><em class="l3">각성</em></h1>
       <div class="title-rule" aria-hidden="true"><i></i>✦<i></i></div>
-      <p class="title-sub">학번 계정으로 이어서 플레이! 김해에서 펼쳐지는 제천대성 · 옥황상제의 천상 전설!</p>
+      <p class="title-sub">학번 계정으로 이어서 플레이! 김해에서 펼쳐지는 초고퀄 실시간 액션 RPG!</p>
       <div class="title-feats">
-        <span>⚔ 실시간 전투</span><span>🌟 최고 Lv.300</span><span>🐵 제천대성 4초월</span><span>👑 옥황상제 4초월</span><span>🐶 도지 &amp; 🐱 카라칼</span><span>🐾 사신수 4종</span><span>🏟 PVP 아레나</span><span>🏫 구산중 최종 보스</span>
+        <span>⚔ 실시간 전투</span><span>🎯 12개 직업</span><span>🌟 최고 Lv.300</span><span>🎮 간편 모바일 조작</span><span>🏟 PVP 아레나</span><span>🏫 구산중 최종 보스</span>
       </div>
       <div class="title-btns-card">
-        <div id="titleRecent" class="title-account hidden"></div>
         <div class="title-btns">
           <button type="button" id="btnContinue" class="big-btn primary">📂 이어하기</button>
           <button type="button" id="btnNewStart" class="big-btn gold">✨ 새로 시작하기</button>
@@ -129,21 +146,16 @@
     <div class="panel narrow" id="loginBox">
       <div class="panel-head"><h2>📂 이어하기</h2><button type="button" class="x-btn" id="btnLoginBack">✕</button></div>
       <div class="login-emblem" aria-hidden="true">✦ ⚜ ✦</div>
-      <div class="form-body">
+      <div class="form-body modal-scroll">
         <p class="form-lead">학번 · 이름 · 비밀번호를 입력하면 해당 계정의 저장 데이터를 그대로 불러옵니다.</p>
         <label class="field-label" for="inpLoginId">학번</label>
-        <input id="inpLoginId" class="txt-inp" type="text" inputmode="numeric" maxlength="12" placeholder="예: 10327" autocomplete="off">
+        <input id="inpLoginId" class="txt-inp" type="text" inputmode="numeric" maxlength="12" placeholder="10203" autocomplete="off">
         <label class="field-label" for="inpLoginName">이름</label>
         <input id="inpLoginName" class="txt-inp" type="text" maxlength="10" placeholder="이름" autocomplete="off">
         <label class="field-label" for="inpLoginPw">비밀번호</label>
         <input id="inpLoginPw" class="txt-inp" type="password" maxlength="20" placeholder="비밀번호" autocomplete="off">
         <div id="loginError" class="login-error"></div>
         <div class="panel-foot inline"><button type="button" id="btnLoginGo" class="big-btn primary">📂 이어하기</button></div>
-        <div class="form-hint special-hint">
-          <div class="sh-title">💡 특별 계정</div>
-          <div class="sh-row"><span class="sh-badge jecheon">🐵</span><span><b>10327</b> / <b>황정민</b> / <b>0625</b> — 제천대성 · 카라칼 액세서리 (+1000%)</span></div>
-          <div class="sh-row"><span class="sh-badge okhwang">👑</span><span><b>10517</b> / <b>이승빈</b> / <b>0127</b> — 옥황상제 · 도지 액세서리 (+127%)</span></div>
-        </div>
       </div>
     </div>
   </div>
@@ -153,17 +165,17 @@
     <div class="panel wide">
       <div class="panel-head"><h2>✨ 새로 시작하기</h2><button type="button" class="x-btn" id="btnCreateClose">✕</button></div>
       <div class="form-row3">
-        <div><label class="field-label" for="inpStudentId">학번</label><input id="inpStudentId" class="txt-inp" type="text" inputmode="numeric" maxlength="12" placeholder="학번 (2~12자리)" autocomplete="off"></div>
+        <div><label class="field-label" for="inpStudentId">학번</label><input id="inpStudentId" class="txt-inp" type="text" inputmode="numeric" maxlength="12" placeholder="10203" autocomplete="off"></div>
         <div><label class="field-label" for="inpName">이름</label><input id="inpName" class="txt-inp" type="text" maxlength="10" placeholder="이름 (2~10글자)" autocomplete="off"></div>
         <div><label class="field-label" for="inpPw">비밀번호</label><input id="inpPw" class="txt-inp" type="password" maxlength="20" placeholder="비밀번호 (4~20자리)" autocomplete="off"></div>
       </div>
       <div class="check-row"><button type="button" id="btnCheckId" class="small-btn">🔍 중복 확인</button><span id="idCheckMsg" class="check-msg"></span></div>
       <div class="create-body">
         <div class="create-left">
-          <label class="field-label">시작 직업 선택</label>
+          <label class="field-label">시작 직업 선택 <span class="job-count-badge" id="jobCountBadge">12직업</span></label>
           <div class="job-list" id="jobList"></div>
         </div>
-        <div class="create-right">
+        <div class="create-right modal-scroll">
           <div id="createPreview" class="preview-stage"><canvas id="jobPreviewBig" width="240" height="260"></canvas></div>
           <h3 id="jobSelName">검사</h3>
           <div id="jobSelTag" class="job-tag">근접 밸런스</div>
@@ -181,6 +193,7 @@
     <div class="panel wide">
       <div class="panel-head"><h2>🌐 서버 선택</h2><button type="button" class="x-btn" id="btnServerClose">✕</button></div>
       <div id="serverAccount" class="server-account"></div>
+      <div id="serverConn" class="server-conn"></div>
       <p class="server-note">어느 서버에 접속해도 <b>캐릭터 · 레벨 · 골드 · 장비 · 펫 · PVP 전적</b>은 <b>100% 공유</b>됩니다. 접속하면 항상 <b>김해 수련광장(안전지대)</b>에서 시작해요.</p>
       <div id="serverCards" class="server-cards"></div>
       <div class="panel-foot"><button type="button" id="btnServerEnter" class="big-btn primary">이 서버로 접속 →</button></div>
@@ -191,7 +204,7 @@
   <div id="modalChar" class="modal hidden">
     <div class="panel wide">
       <div class="panel-head"><h2>🧑 캐릭터</h2><button type="button" class="x-btn" data-close="modalChar">✕</button></div>
-      <div class="char-body">
+      <div class="char-body modal-scroll">
         <div class="char-left">
           <div class="preview-stage small"><canvas id="charPreviewCv" width="200" height="230"></canvas></div>
           <div id="charTitle" class="char-title"></div><div id="charPath" class="char-path"></div>
@@ -210,7 +223,7 @@
   <div id="modalBag" class="modal hidden">
     <div class="panel">
       <div class="panel-head"><h2>🎒 가방</h2><button type="button" class="x-btn" data-close="modalBag">✕</button></div>
-      <div class="bag-body">
+      <div class="bag-body modal-scroll">
         <h3 class="sec-title">장착 중인 악세사리</h3>
         <div id="equipSlots" class="equip-slots"></div>
         <h3 class="sec-title">보유 악세사리</h3>
@@ -225,11 +238,11 @@
   <div id="modalPet" class="modal hidden">
     <div class="panel wide">
       <div class="panel-head"><h2>🐾 펫</h2><button type="button" class="x-btn" data-close="modalPet">✕</button></div>
-      <div class="pet-top"><div class="preview-stage small"><canvas id="petPreviewCv" width="200" height="180"></canvas></div><div id="petEquippedInfo" class="pet-info"></div></div>
+      <div class="pet-top modal-scroll"><div class="preview-stage small"><canvas id="petPreviewCv" width="200" height="180"></canvas></div><div id="petEquippedInfo" class="pet-info"></div></div>
       <h3 class="sec-title">보유 펫 <span id="petCount" class="muted"></span></h3>
-      <div id="petGrid" class="pet-grid"></div>
-      <h3 class="sec-title">알 부화 확률 (역사 등급 = 사신수 청룡 · 주작 · 현무 · 백호)</h3>
-      <div id="eggOdds" class="egg-odds"></div>
+      <div id="petGrid" class="pet-grid modal-scroll"></div>
+      <h3 class="sec-title" id="eggOddsTitle">알 부화 확률</h3>
+      <div id="eggOdds" class="egg-odds modal-scroll"></div>
     </div>
   </div>
 
@@ -237,7 +250,7 @@
   <div id="modalQuest" class="modal hidden">
     <div class="panel">
       <div class="panel-head"><h2>📜 퀘스트</h2><button type="button" class="x-btn" data-close="modalQuest">✕</button></div>
-      <div id="questList" class="quest-list"></div>
+      <div id="questList" class="quest-list modal-scroll"></div>
     </div>
   </div>
 
@@ -246,7 +259,8 @@
     <div class="panel wide">
       <div class="panel-head"><h2>🌐 서버 변경 · 저장</h2><button type="button" class="x-btn" data-close="modalServer">✕</button></div>
       <div id="serverModalAccount" class="server-account"></div>
-      <div id="serverModalCards" class="server-cards"></div>
+      <div id="serverModalConn" class="server-conn"></div>
+      <div id="serverModalCards" class="server-cards modal-scroll"></div>
       <div class="panel-foot"><button type="button" id="btnSaveNow" class="big-btn primary">💾 지금 저장</button><button type="button" id="btnSaveTitle" class="big-btn ghost">저장하고 타이틀로</button></div>
     </div>
   </div>
@@ -256,17 +270,27 @@
     <div class="panel">
       <div class="panel-head"><h2 id="shopTitle">상점</h2><button type="button" class="x-btn" data-close="modalShop">✕</button></div>
       <div class="shop-gold">내 골드: <b id="shopGold">0</b> 🪙</div>
-      <div id="shopList" class="item-list"></div>
+      <div id="shopList" class="item-list modal-scroll"></div>
     </div>
   </div>
 
   <!-- ============================== 알 부화 ============================== -->
   <div id="modalGacha" class="modal hidden">
+    <div id="gachaFlash" class="gacha-flash"></div>
     <div class="panel gacha-panel">
       <div class="panel-head"><h2 id="gachaTitle">🥚 알 부화</h2><button type="button" class="x-btn" data-close="modalGacha">✕</button></div>
-      <div id="gachaStage" class="gacha-stage"><div id="gachaEgg" class="gacha-egg"><span class="egg-shine"></span></div><div id="gachaSparkles"></div></div>
+      <div id="gachaStage" class="gacha-stage">
+        <div id="gachaBeams" class="gacha-beams"></div>
+        <div id="gachaRing" class="gacha-ring"></div>
+        <div id="gachaBurst" class="gacha-burst"></div>
+        <div id="gachaEgg" class="gacha-egg"><span class="egg-shine"></span></div>
+        <div id="gachaSparkles"></div>
+      </div>
       <div id="gachaResult" class="gacha-result hidden">
-        <div class="gacha-tier" id="gachaTier">희귀</div><canvas id="gachaPetCv" width="240" height="220"></canvas>
+        <div id="gachaBurstBg" class="gacha-burst-bg"></div>
+        <div id="gachaImpactText" class="gacha-impact-text"></div>
+        <div class="gacha-tier" id="gachaTier">희귀</div>
+        <canvas id="gachaPetCv" width="240" height="220"></canvas>
         <div class="gacha-name" id="gachaName">호랑이</div><div class="gacha-desc" id="gachaDesc"></div><div class="gacha-bonus" id="gachaBonus"></div><div class="gacha-dupe" id="gachaDupe"></div>
       </div>
       <div class="panel-foot">
@@ -282,7 +306,7 @@
     <div class="panel wide adv-panel">
       <div class="panel-head"><h2 id="advTitle">⚡ 전직</h2><button type="button" class="x-btn" data-close="modalAdv">✕</button></div>
       <p id="advSub" class="adv-sub"></p>
-      <div id="advCards" class="adv-cards"></div>
+      <div id="advCards" class="adv-cards modal-scroll"></div>
       <div class="panel-foot"><button type="button" id="btnAdvConfirm" class="big-btn gold" disabled>전직 확정!</button></div>
     </div>
   </div>
@@ -291,7 +315,7 @@
   <div id="modalSettings" class="modal hidden">
     <div class="panel">
       <div class="panel-head"><h2>⚙ 설정</h2><button type="button" class="x-btn" data-close="modalSettings">✕</button></div>
-      <div class="set-body">
+      <div class="set-body modal-scroll">
         <div class="set-row"><label for="setBgm">🎵 BGM 볼륨</label><input id="setBgm" type="range" min="0" max="100" value="55"><span id="setBgmVal">55%</span></div>
         <div class="set-row"><label for="setSfx">🔊 효과음(SFX) 볼륨</label><input id="setSfx" type="range" min="0" max="100" value="80"><span id="setSfxVal">80%</span></div>
         <div class="set-sub">✨ 이펙트 효과</div>
@@ -304,6 +328,18 @@
           <button type="button" class="orient-btn" data-orient="landscape">◫ 가로모드</button>
         </div>
         <p class="set-note">가로모드: 세로로 든 휴대폰 화면을 90° 회전해 넓게 보여줍니다. 세로모드: 가로 화면에서도 세로 비율로 중앙에 표시합니다.</p>
+        <div class="set-sub">🎮 조작 버튼 배치</div>
+        <div class="layout-presets" id="layoutPresets">
+          <button type="button" class="orient-btn lay-preset" data-layout="default">기본형</button>
+          <button type="button" class="orient-btn lay-preset" data-layout="wide">넓게</button>
+          <button type="button" class="orient-btn lay-preset" data-layout="compact">컴팩트</button>
+          <button type="button" class="orient-btn lay-preset" data-layout="lefty">왼손·오른손 반전</button>
+        </div>
+        <div class="layout-actions">
+          <button type="button" id="btnLayoutEdit" class="small-btn">✏️ 드래그로 직접 배치</button>
+          <button type="button" id="btnLayoutReset" class="small-btn">↺ 기본 배치로 초기화</button>
+        </div>
+        <p class="set-note" id="layoutNote">프리셋을 고르거나 '드래그로 직접 배치'를 눌러 조이스틱·공격·스킬 버튼을 원하는 위치에 옮길 수 있어요. (자동 저장)</p>
       </div>
       <div class="panel-foot"><button type="button" class="big-btn ghost" data-close="modalSettings">닫기</button></div>
     </div>
@@ -313,7 +349,7 @@
   <div id="modalMap" class="modal hidden">
     <div class="panel wide">
       <div class="panel-head"><h2 id="mapTitle">🗺 지도</h2><button type="button" class="x-btn" data-close="modalMap">✕</button></div>
-      <div class="map-body">
+      <div class="map-body modal-scroll">
         <div class="map-col">
           <h3 class="sec-title">현재 지역 미니맵</h3>
           <canvas id="zoneMapCv" width="520" height="380"></canvas>
@@ -332,13 +368,13 @@
   <div id="modalPvp" class="modal hidden">
     <div class="panel">
       <div class="panel-head"><h2>⚔ 온라인 아레나 · PVP</h2><button type="button" class="x-btn" data-close="modalPvp">✕</button></div>
-      <div class="pvp-head">
+      <div class="pvp-head modal-scroll">
         <div class="pvp-tier-wrap"><span id="pvpTierBadge" class="pvp-tier-badge">실버</span><span id="pvpRating" class="pvp-rating">★ 1000</span></div>
         <div id="pvpStats" class="stat-grid pvp-stats"></div>
       </div>
       <p class="pvp-desc">아레나에 입장하면 실시간으로 챌린저가 등장해 대전합니다. 승리하면 랭크 점수와 골드·경험치를 얻고, 패배하면 랭크 점수가 조금 내려갑니다. <b>PVP 상대는 아레나에서만 등장</b>합니다.</p>
       <h3 class="sec-title">아레나 랭킹</h3>
-      <div id="pvpRankList" class="rank-list"></div>
+      <div id="pvpRankList" class="rank-list modal-scroll"></div>
       <p id="pvpServerInfo" class="pvp-server"></p>
       <div class="panel-foot"><button type="button" id="btnPvpEnter" class="big-btn primary">⚔ 아레나 입장</button><button type="button" class="big-btn ghost" data-close="modalPvp">닫기</button></div>
     </div>
@@ -348,8 +384,8 @@
   <div id="modalHelp" class="modal hidden">
     <div class="panel">
       <div class="panel-head"><h2>🎮 조작 방법</h2><button type="button" class="x-btn" data-close="modalHelp">✕</button></div>
-      <ul class="help-list">
-        <li><b>이동</b> — PC: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 방향키 · 모바일: 왼쪽 아래 <b>가상 조이스틱</b>을 엄지로 드래그!</li>
+      <ul class="help-list modal-scroll">
+        <li><b>이동</b> — PC: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 방향키 · 모바일: 왼쪽 화면 아래쪽 아무 곳이나 터치하면 그 자리에 <b>플로팅 썸스틱</b>이 나타나 360° 부드럽게 이동!</li>
         <li><b>공격</b> — <kbd>Space</kbd> 또는 화면 탭 · 모바일: 오른쪽 아래 큰 <b>공격</b> 버튼 (3연격 콤보)</li>
         <li><b>스킬</b> — <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> (E는 Lv.20 전직 후 해금)</li>
         <li><b>구르기</b> — <kbd>D</kbd> · 잠깐 무적이며 이동 방향으로 빠르게 구른다</li>
@@ -357,20 +393,34 @@
         <li><b>대화 / 포탈</b> — <kbd>F</kbd> 또는 가까이서 나타나는 <b>대화</b> 버튼</li>
         <li><b>메뉴</b> — 우상단 버튼 또는 <kbd>C</kbd> 캐릭터 · <kbd>B</kbd> 가방 · <kbd>P</kbd> 펫 · <kbd>J</kbd> 퀘스트 · <kbd>M</kbd> 지도 · <kbd>H</kbd> 도움말</li>
       </ul>
-      <div class="help-tips">
+      <div class="help-tips modal-scroll">
         <p>🏯 <b>세이프존</b> 김해 수련광장: 허수아비 DPS 측정, 악세사리·물약·펫 상점, 5개 포탈(일반·엘리트·수로왕릉·PVP 아레나·김해구산중학교).</p>
-        <p>⚡ <b>전직</b> Lv.20·40·60, 최고 레벨 <b>Lv.300</b>. 직업마다 전용 전직 팬페어가 울려 퍼집니다.</p>
-        <p>🐵 <b>제천대성</b>(특별 계정 10327 전용): Lv.20·60·120·200에 <b>1~4초월</b>! 초월마다 금고아·여의봉·도복·구름/불꽃 오라가 더 화려해지고 5초 각성 팬페어가 재생됩니다.</p>
-        <p>👑 <b>옥황상제</b>(특별 계정 10517 전용): Lv.20·60·120·200에 <b>1~4초월</b>! 면류관 옥구슬·옥홀·청금 도포·천상의 별빛/구름 오라가 성대해지며 전용 5초 각성 팬페어가 울려 퍼집니다.</p>
+        <p>⚡ <b>전직</b> Lv.20·40·60, 최고 레벨 <b>Lv.300</b>. 12개 직업 모두 직업마다 전용 전직 팬페어가 울려 퍼집니다.</p>
+        <p>🎓 <b>튜토리얼</b> 새 캐릭터는 Lv.1~Lv.5 안내를 따라 이동→공격→스킬→가방/상점→포탈 순서로 배우며, 언제든 <b>튜토리얼 스킵</b>을 누를 수 있어요.</p>
+        <p>🎵 <b>맵별 BGM</b> 안전지대 · 일반 · 엘리트 · 수로왕릉 · 구산중학교 · PVP 아레나마다 서로 다른 음악이 흐릅니다.</p>
         <p>⚙ <b>설정</b>에서 BGM·효과음 볼륨, 이펙트 강도/켜기·끄기, 화면 모드(자동/세로/가로)를 바꿀 수 있어요.</p>
       </div>
     </div>
   </div>
 
-  <script src="js/data.js?v=5"></script>
-  <script src="js/accounts.js?v=5"></script>
-  <script src="js/audio.js?v=5"></script>
-  <script src="js/render.js?v=5"></script>
-  <script src="js/game.js?v=5"></script>
+  <!-- ============================== 인트로 스플래시 ============================== -->
+  <div id="splashIntro" class="splash" role="presentation" aria-label="인트로">
+    <div class="splash-flash"></div>
+    <div class="splash-rays"></div>
+    <div class="splash-core"></div>
+    <div class="splash-ring r1"></div>
+    <div class="splash-ring r2"></div>
+    <div class="splash-ring r3"></div>
+    <div id="splashParticles" class="splash-particles"></div>
+    <div class="splash-logo"><span class="sl1">리부트</span> <span class="sl2">김해</span><em>각성</em></div>
+    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v5 ✦</div>
+    <div class="splash-skip">화면을 탭하면 건너뛰기</div>
+  </div>
+
+  <script src="js/data.js?v=6"></script>
+  <script src="js/accounts.js?v=6"></script>
+  <script src="js/audio.js?v=6"></script>
+  <script src="js/render.js?v=6"></script>
+  <script src="js/game.js?v=6"></script>
 </body>
 </html>

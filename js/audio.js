@@ -10,8 +10,8 @@ const SFX = (function () {
   let master = null, bgmBus = null, sfxBus = null;
   let enabled = true;
   let bgmVol = 0.55, sfxVol = 0.8;
-  let bgmTimer = null, bgmStep = 0, bgmOn = false;
-  const stats = { advance: [], jecheon: [], okhwang: [], lastFanfare: null };
+  let bgmTimer = null, bgmStep = 0, bgmOn = false, currentTrack = 'safe';
+  const stats = { advance: [], jecheon: [], okhwang: [], lastFanfare: null, bgm: [], gacha: [] };
 
   function ensure() {
     if (ctx) return true;
@@ -115,10 +115,11 @@ const SFX = (function () {
       stats.okhwang.push({ stage: stage || 1, at: Date.now() });
       stats.lastFanfare = { kind: 'okhwang', stage: stage || 1, duration: 5.0, at: Date.now() };
     },
-    gachaOpen: function () { for (let i = 0; i < 6; i++) noise(0.05, 0.14, i * 0.1, 900 + i * 240, 1.2); },
+    gachaOpen: function () { for (let i = 0; i < 8; i++) { noise(0.05, 0.14, i * 0.1, 900 + i * 240, 1.2); tone(220 + i * 40, 0.08, 'triangle', 0.05, i * 0.1); } },
     gachaReveal: function (tier) {
-      const seq = tier === 'myth' ? [523, 659, 784, 1047, 1319, 1568, 2093] : tier === 'legend' ? [440, 554, 659, 880, 1108] : tier === 'epic' ? [392, 494, 587, 784] : [392, 523, 659];
-      seq.forEach(function (f, i) { tone(f, 0.26, 'triangle', 0.16, i * 0.07); });
+      gachaImpact(tier || 'rare');
+      stats.gacha.push({ tier: tier || 'rare', at: Date.now() });
+      if (stats.gacha.length > 20) stats.gacha.shift();
     },
     portal: function () { tone(300, 0.3, 'sine', 0.14, 0, 900, 0.28); tone(600, 0.3, 'triangle', 0.08, 0.05, 1300, 0.25); },
     buy: function () { tone(660, 0.07, 'square', 0.12, 0); tone(990, 0.1, 'square', 0.12, 0.06); },
@@ -126,34 +127,12 @@ const SFX = (function () {
     click: function () { tone(880, 0.04, 'square', 0.08, 0); },
     death: function () { [330, 262, 196, 131].forEach(function (f, i) { tone(f, 0.3, 'sawtooth', 0.14, i * 0.16); }); },
 
-    bgmStart: function () {
-      if (bgmOn) return;
-      bgmOn = true; bgmStep = 0;
-      const mel = [523, 659, 784, 659, 587, 698, 880, 698, 523, 659, 784, 1047, 880, 784, 659, 587];
-      const bass = [131, 131, 165, 165, 147, 147, 196, 196, 131, 131, 175, 175, 165, 165, 147, 147];
-      bgmTimer = setInterval(function () {
-        if (!ctx) return;
-        const i = bgmStep % mel.length;
-        tone(mel[i], 0.24, 'triangle', 0.12, 0, 0, 0, 'bgm');
-        if (i % 2 === 0) tone(bass[Math.floor(i / 2) % bass.length], 0.4, 'sine', 0.16, 0, 0, 0, 'bgm');
-        bgmStep++;
-      }, 280);
-    },
-    bgmStop: function () { bgmOn = false; if (bgmTimer) clearInterval(bgmTimer); bgmTimer = null; },
-    setBgmTempo: function (fast) {
-      if (!bgmOn) return;
-      if (bgmTimer) clearInterval(bgmTimer);
-      const interval = fast ? 210 : 280;
-      const mel = [523, 659, 784, 659, 587, 698, 880, 698, 523, 659, 784, 1047, 880, 784, 659, 587];
-      const bass = [131, 131, 165, 165, 147, 147, 196, 196, 131, 131, 175, 175, 165, 165, 147, 147];
-      bgmTimer = setInterval(function () {
-        if (!ctx) return;
-        const i = bgmStep % mel.length;
-        tone(mel[i], 0.22, 'triangle', 0.12, 0, 0, 0, 'bgm');
-        if (i % 2 === 0) tone(bass[Math.floor(i / 2) % bass.length], 0.38, 'sine', 0.16, 0, 0, 0, 'bgm');
-        bgmStep++;
-      }, interval);
-    },
+    bgmStart: function () { startBgm(currentTrack || 'safe'); },
+    bgmStop: function () { stopBgm(); },
+    setBgmTrack: function (id) { return setBgmTrack(id); },
+    playBgm: function (id) { return setBgmTrack(id); },
+    getBgmTrack: function () { return currentTrack; },
+    setBgmTempo: function (fast) { return setBgmTrack(fast ? 'normal' : 'safe'); },
   };
 
   /* =========================================================================
@@ -199,8 +178,55 @@ const SFX = (function () {
     noise(0.6, 0.08, 0.7, 7000, 1.2, undefined, 3000);
   }
   function advDefault(stage) { [392, 523, 659, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0.28, 'triangle', 0.15, i * 0.08); }); }
+  function advGunner() { // 거너 — 연속 사격 + 탄피 리코셰
+    [0, 0.12, 0.24, 0.36].forEach(function (w, i) { noise(0.07, 0.34, w, 2400 + i * 200, 1.4, undefined, 600); tone(620 + i * 60, 0.08, 'square', 0.16, w, 160, 0.07); });
+    [0.62, 0.74, 0.86].forEach(function (w, i) { tone(1800 + i * 300, 0.16, 'sine', 0.12, w, 2600 + i * 200, 0.12); noise(0.06, 0.18, w, 4200, 2.0); });
+    [392, 523, 659, 984].forEach(function (f, i) { tone(f, 0.18, 'sawtooth', 0.12, 1.0 + i * 0.07); });
+    noise(0.3, 0.28, 1.3, 260, 0.6); tone(90, 0.3, 'sine', 0.28, 1.3, 50, 0.26);
+  }
+  function advArcher() { // 궁수 — 활시위 팽 + 바람소리
+    noise(0.25, 0.2, 0, 3200, 1.6, undefined, 900);
+    tone(196, 0.32, 'triangle', 0.2, 0.05, 784, 0.2);
+    noise(0.35, 0.16, 0.22, 1500, 1.2, undefined, 3200);
+    [659, 880, 1175, 1568, 1976].forEach(function (f, i) { tone(f, 0.2, 'sine', 0.14, 0.35 + i * 0.085, f * 1.03, 0.16); noise(0.04, 0.1, 0.35 + i * 0.085, 5000, 2.4); });
+    tone(392, 0.6, 'triangle', 0.12, 0.85); tone(523, 0.6, 'triangle', 0.1, 0.87); noise(0.5, 0.16, 0.9, 2200, 0.9, undefined, 500);
+  }
+  function advAssassin() { // 암살자 — 칼날 번뜩 + 그림자 휘몰이
+    noise(0.1, 0.3, 0, 6200, 2.4, undefined, 1800); tone(2600, 0.14, 'sawtooth', 0.12, 0, 4200, 0.1);
+    noise(0.1, 0.28, 0.18, 5200, 2.2, undefined, 1400); tone(2200, 0.14, 'sawtooth', 0.1, 0.18, 3800, 0.1);
+    tone(146, 0.7, 'sawtooth', 0.16, 0.32, 55, 0.6); noise(0.8, 0.2, 0.32, 500, 0.8, undefined, 120);
+    [988, 1175, 1480, 1760, 2349].forEach(function (f, i) { tone(f, 0.12, 'square', 0.1, 0.55 + i * 0.06); });
+    noise(0.25, 0.3, 1.05, 3000, 1.4, undefined, 500); tone(73, 0.5, 'sine', 0.3, 1.05, 40, 0.46);
+  }
+  function advLancer() { // 창기사 — 창 돌격 + 기병 나팔
+    noise(0.3, 0.26, 0, 900, 0.9, undefined, 2600);
+    [147, 196, 247, 294, 392].forEach(function (f, i) { tone(f, 0.42, 'sawtooth', 0.16, 0.08 + i * 0.07, f * 1.01, 0.36); });
+    tone(294, 0.5, 'square', 0.12, 0.5, 440, 0.42); tone(392, 0.5, 'triangle', 0.12, 0.52, 587, 0.42);
+    noise(0.4, 0.28, 0.95, 500, 1.8, undefined, 180); tone(98, 0.5, 'sine', 0.3, 0.95, 60, 0.45);
+    [587, 784, 988, 1175].forEach(function (f, i) { tone(f, 0.26, 'square', 0.13, 1.1 + i * 0.07); });
+  }
+  function advSummoner() { // 소환사 — 정령의 종소리 + 마법진 소용돌이
+    tone(131, 1.3, 'sine', 0.14, 0, 262, 1.1); tone(196, 1.1, 'triangle', 0.08, 0.1, 392, 0.9);
+    [523, 784, 1047, 1175, 1568, 2093].forEach(function (f, i) { tone(f, 0.5, 'sine', 0.13, 0.12 + i * 0.09); tone(f * 2.01, 0.3, 'triangle', 0.05, 0.12 + i * 0.09 + 0.02); });
+    for (let i = 0; i < 6; i++) noise(0.22, 0.1, 0.2 + i * 0.14, 1400 + i * 320, 2.2, undefined, 3600);
+    tone(1047, 1.0, 'sine', 0.14, 1.0); tone(1568, 1.0, 'sine', 0.1, 1.02); noise(0.5, 0.16, 1.05, 260, 0.6);
+  }
+  function advCannon() { // 캐논슈터 — 함포 발사 + 폭발
+    noise(0.5, 0.36, 0, 140, 0.6, undefined, 40); tone(64, 0.5, 'sine', 0.34, 0, 34, 0.46);
+    noise(0.6, 0.24, 0.3, 600, 0.7, undefined, 120);
+    [110, 131, 165, 220].forEach(function (f, i) { tone(f, 0.3, 'sawtooth', 0.16, 0.55 + i * 0.08, f * 1.4, 0.24); });
+    noise(0.7, 0.3, 1.0, 200, 0.5, undefined, 50); tone(55, 0.6, 'sine', 0.32, 1.0, 30, 0.55);
+    [330, 392, 494, 660].forEach(function (f, i) { tone(f, 0.26, 'square', 0.13, 1.25 + i * 0.06); });
+  }
+  function advBard() { // 음유시인 — 류트 스트럼 + 화려한 선율
+    [330, 392, 494, 523, 659, 784].forEach(function (f, i) { tone(f, 0.5, 'triangle', 0.14, i * 0.055); noise(0.05, 0.08, i * 0.055, 3600, 2.0); });
+    const mel = [659, 784, 880, 784, 659, 587, 523, 587, 784, 988, 1047, 1319];
+    mel.forEach(function (f, i) { tone(f, 0.24, 'square', 0.11, 0.5 + i * 0.075); tone(f * 0.5, 0.3, 'triangle', 0.08, 0.5 + i * 0.075); });
+    [262, 330, 392, 523].forEach(function (f) { tone(f, 1.2, 'sine', 0.06, 1.4); });
+    noise(0.5, 0.18, 0.5, 5200, 1.6, undefined, 1500); tone(1319, 0.8, 'sine', 0.1, 1.42);
+  }
 
-  const ADV_SOUNDS = { sword: advSword, fighter: advFighter, mage: advMage, tank: advTank, healer: advHealer, default: advDefault };
+  const ADV_SOUNDS = { sword: advSword, fighter: advFighter, mage: advMage, tank: advTank, healer: advHealer, gunner: advGunner, archer: advArcher, assassin: advAssassin, lancer: advLancer, summoner: advSummoner, cannon: advCannon, bard: advBard, default: advDefault };
 
   /* =========================================================================
      제천대성 5초 각성 팬페어 — 징(gong) · 태고 북 · 오음계 아르페지오 · 합창
@@ -283,6 +309,106 @@ const SFX = (function () {
     [base * 2, base * 2.5, base * 3, base * 4, base * 5].forEach(function (f, i) { tone(f, 1.2, 'sine', 0.12, 3.72 + i * 0.05); });
     [base * 6, base * 7.5, base * 9].forEach(function (f, i) { tone(f, 0.6, 'triangle', 0.08, 4.25 + i * 0.08); });
     if (stage >= 4) { [base * 8, base * 10, base * 12, base * 16].forEach(function (f, i) { tone(f, 0.9, 'sine', 0.08, 4.4 + i * 0.06); }); jadeGong(4.5, 0.22, base * 2); }
+  }
+
+  /* =========================================================================
+     v5: 맵별 BGM — 안전지대 · 일반 · 엘리트 · 수로왕릉 · 구산중 · PVP (6종)
+     각각 다른 조성 · 템포 · 악기(파형) · 베이스 · 타악기 패턴으로 합성한다.
+     ========================================================================= */
+  const BGM_TRACKS = {
+    safe: {
+      name: '평화로운 수련광장', tempo: 300, wave: 'triangle', bassWave: 'sine', leadVol: 0.12, bassVol: 0.16,
+      melody: [523, 659, 784, 659, 587, 698, 880, 698, 523, 659, 784, 1047, 880, 784, 659, 587],
+      bass: [131, 131, 165, 165, 147, 147, 196, 196, 131, 131, 175, 175, 165, 165, 147, 147],
+      pad: [262, 330, 392], perc: [0, 0, 0, 0], padVol: 0.05,
+    },
+    normal: {
+      name: '구산동 들판의 모험', tempo: 250, wave: 'square', bassWave: 'triangle', leadVol: 0.1, bassVol: 0.15,
+      melody: [392, 494, 587, 494, 440, 523, 659, 523, 392, 494, 587, 784, 659, 587, 494, 440],
+      bass: [98, 98, 123, 123, 110, 110, 147, 147, 98, 98, 131, 131, 123, 123, 110, 110],
+      pad: [196, 247, 294], perc: [0, 2, 0, 1], padVol: 0.04,
+    },
+    elite: {
+      name: '골짜기의 긴장', tempo: 225, wave: 'sawtooth', bassWave: 'sawtooth', leadVol: 0.085, bassVol: 0.14,
+      melody: [587, 698, 587, 466, 523, 622, 523, 440, 587, 698, 784, 698, 622, 523, 466, 440],
+      bass: [73, 73, 87, 87, 65, 65, 98, 98, 73, 73, 87, 87, 82, 82, 73, 73],
+      pad: [147, 175, 220], perc: [1, 0, 2, 0], padVol: 0.05,
+    },
+    boss: {
+      name: '수로왕릉의 지배자', tempo: 200, wave: 'sawtooth', bassWave: 'sine', leadVol: 0.095, bassVol: 0.18,
+      melody: [262, 311, 392, 466, 523, 466, 392, 311, 262, 311, 392, 523, 622, 523, 466, 392],
+      bass: [65, 65, 65, 73, 73, 73, 87, 87, 98, 98, 98, 110, 110, 110, 98, 98],
+      pad: [131, 155, 196], perc: [3, 1, 2, 1], padVol: 0.07,
+    },
+    final: {
+      name: '구산중 원혼왕 최종결전', tempo: 170, wave: 'square', bassWave: 'sawtooth', leadVol: 0.09, bassVol: 0.17,
+      melody: [659, 622, 587, 554, 523, 587, 622, 659, 784, 740, 659, 622, 554, 523, 466, 440],
+      bass: [62, 62, 66, 66, 62, 62, 70, 70, 62, 62, 66, 66, 70, 70, 74, 74],
+      pad: [124, 147, 175], perc: [3, 2, 1, 2], padVol: 0.065,
+    },
+    pvp: {
+      name: '온라인 아레나 배틀', tempo: 185, wave: 'square', bassWave: 'square', leadVol: 0.085, bassVol: 0.16,
+      melody: [440, 523, 659, 523, 440, 659, 784, 659, 523, 622, 784, 622, 523, 784, 880, 784],
+      bass: [55, 55, 82, 82, 65, 65, 98, 98, 55, 55, 82, 82, 73, 73, 110, 110],
+      pad: [165, 196, 247], perc: [3, 1, 3, 1], padVol: 0.04,
+    },
+  };
+
+  function bgmHit(kind, step) {
+    if (kind === 1) noise(0.03, 0.07, 0, 7600, 1.8, 'bgm');
+    else if (kind === 2) noise(0.07, 0.12, 0, 4200, 1.4, 'bgm', 900);
+    else if (kind === 3) { tone(52, 0.14, 'sine', 0.2, 0, 34, 0.12, 'bgm'); noise(0.07, 0.14, 0, 180, 0.7, 'bgm'); }
+  }
+  function stopBgm() { bgmOn = false; if (bgmTimer) clearInterval(bgmTimer); bgmTimer = null; }
+  function startBgm(trackId) {
+    const id = BGM_TRACKS[trackId] ? trackId : 'safe';
+    if (bgmOn && currentTrack === id && bgmTimer) return;
+    stopBgm();
+    currentTrack = id; bgmOn = true; bgmStep = 0;
+    const tr = BGM_TRACKS[id];
+    bgmTimer = setInterval(function () {
+      if (!ctx) return;
+      const i = bgmStep % tr.melody.length;
+      const f = tr.melody[i];
+      tone(f, tr.tempo / 1000 * 0.92, tr.wave, tr.leadVol, 0, 0, 0, 'bgm');
+      if (i % 2 === 0) tone(tr.bass[Math.floor(i / 2) % tr.bass.length], tr.tempo / 1000 * 1.55, tr.bassWave, tr.bassVol, 0, 0, 0, 'bgm');
+      if (tr.pad && i % 8 === 0) tr.pad.forEach(function (pf) { tone(pf, tr.tempo / 1000 * 7.4, 'sine', tr.padVol || 0.04, 0, 0, 0, 'bgm'); });
+      if (tr.perc) { const p = tr.perc[i % tr.perc.length]; if (p) bgmHit(p, i); }
+      if (i === tr.melody.length - 1) tone(f * 1.5, tr.tempo / 1000 * 0.5, 'triangle', tr.leadVol * 0.6, 0, 0, 0, 'bgm');
+      bgmStep++;
+    }, tr.tempo);
+  }
+  function setBgmTrack(trackId) {
+    const id = BGM_TRACKS[trackId] ? trackId : 'safe';
+    const prev = currentTrack;
+    currentTrack = id;
+    stats.bgm.push({ track: id, prev: prev, at: Date.now(), name: BGM_TRACKS[id].name });
+    if (stats.bgm.length > 30) stats.bgm.shift();
+    if (bgmOn) startBgm(id);
+    return id;
+  }
+
+  /* gacha impact — 화면을 울리는 합성 임팩트 + 등급별 팡파레 */
+  function gachaImpact(tier) {
+    if (!ensure()) return;
+    resume();
+    noise(0.5, 0.34, 0, 180, 0.5, undefined, 40); tone(58, 0.55, 'sine', 0.32, 0, 32, 0.5);
+    noise(0.4, 0.18, 0.05, 5200, 1.3, undefined, 900);
+    tone(392, 0.5, 'triangle', 0.1, 0.05, 784, 0.4);
+    if (tier === 'myth') {
+      [523, 659, 784, 1047, 1319, 1568, 2093, 2637].forEach(function (f, i) { tone(f, 0.4, 'triangle', 0.16, 0.18 + i * 0.08); tone(f * 2.005, 0.22, 'sine', 0.06, 0.18 + i * 0.08 + 0.02); });
+      gong(0.5, 0.26, 110);
+      [523, 659, 784, 1047].forEach(function (f) { tone(f, 1.3, 'sine', 0.1, 0.75); tone(f * 0.5, 1.3, 'triangle', 0.08, 0.75); });
+      noise(0.9, 0.2, 0.72, 300, 0.6, undefined, 80);
+    } else if (tier === 'legend') {
+      [440, 554, 659, 880, 1108, 1319].forEach(function (f, i) { tone(f, 0.34, 'triangle', 0.15, 0.18 + i * 0.075); });
+      [440, 554, 880].forEach(function (f) { tone(f, 1.0, 'sine', 0.08, 0.72); });
+    } else if (tier === 'epic') {
+      [392, 494, 587, 784, 988].forEach(function (f, i) { tone(f, 0.3, 'triangle', 0.14, 0.18 + i * 0.07); });
+      tone(784, 0.8, 'sine', 0.08, 0.58);
+    } else {
+      [392, 523, 659, 784].forEach(function (f, i) { tone(f, 0.26, 'triangle', 0.13, 0.18 + i * 0.07); });
+    }
   }
 
   return api;
