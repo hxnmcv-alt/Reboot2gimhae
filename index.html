@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141226">
-  <meta name="description" content="리부트 김해: 각성 v8.6 — 3×3 대칭 모바일 HUD, 보스 어그로·카메라 프레이밍 개선, 업적·몬스터 도감, 6개 구역 모바일 최적화, 실시간 1v1 PVP 액션 RPG.">
-  <title>리부트 김해: 각성 v8.6 — 모바일 HUD 균형 · 보스전 진입 개선 · 업적 & 몬스터 도감 · 실시간 1v1 PVP 액션 RPG</title>
-  <link rel="stylesheet" href="style.css?v=15">
+  <meta name="description" content="리부트 김해: 각성 v8.7 — 최근 로그인 한 번에 채우기, 전직 컷인·보스 격파 황금 승리 연출, 3×3 대칭 모바일 HUD, 업적·몬스터 도감, 실시간 1v1 PVP 액션 RPG.">
+  <title>리부트 김해: 각성 v8.7 — 최근 로그인 원탭 · 전직 컷인 · 보스 격파 황금 승리 연출 · 실시간 1v1 PVP 액션 RPG</title>
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body data-screen="title" data-orient="portrait">
   <canvas id="game" aria-label="리부트 김해: 각성 게임 화면"></canvas>
@@ -76,6 +76,14 @@
     <div id="toastWrap"></div>
     <!-- v8.4: 보스 등장 연출 배너 -->
     <div id="bossIntro" class="boss-intro" aria-hidden="true"><div id="biSub" class="bi-sub">수로왕릉의 주인</div><div id="biName" class="bi-name">김수로왕</div><div class="bi-line"></div></div>
+    <!-- v8.7: 보스 격파 황금 섬광 + 승리 배너 + 보상 요약 -->
+    <div id="bossVictoryFlash" class="boss-victory-flash" aria-hidden="true"></div>
+    <div id="bossVictory" class="boss-victory" role="status" aria-live="polite">
+      <div id="bvSub" class="bv-sub">🏆 BOSS 격파!</div>
+      <div id="bvName" class="bv-name">김수로왕</div>
+      <div class="bv-line"></div>
+      <div class="bv-rewards"><span id="bvGold" class="bv-chip gold">🪙 +0 G</span><span id="bvExp" class="bv-chip exp">⚡ EXP +0</span><span id="bvExtra" class="bv-chip extra">🏆 보스 토벌!</span></div>
+    </div>
     <div id="giftBanner" class="gift-banner hidden" role="status" aria-live="polite">
       <div class="gb-inner"><div class="gb-title">🎁 관리자 지원 도착!</div><div id="giftBannerText" class="gb-text"></div></div>
     </div>
@@ -144,7 +152,7 @@
     <div class="title-rays" aria-hidden="true"></div>
     <div class="title-inner">
       <div class="title-crown" aria-hidden="true">✦ ⚜ ✦</div>
-      <div class="title-badge">👑 초고퀄 액션 RPG · v8.6 모바일 HUD 균형 · 보스전 진입 개선 · 업적 & 몬스터 도감</div>
+      <div class="title-badge">👑 초고퀄 액션 RPG · v8.7 최근 로그인 원탭 · 전직 컷인 · 보스 격파 승리 연출</div>
       <h1 class="logo"><span class="l1">리부트</span> <span class="l2">김해</span><em class="l3">각성</em></h1>
       <div class="title-rule" aria-hidden="true"><i></i>✦<i></i></div>
       <p class="title-sub">학번 계정으로 어느 기기에서든 이어서 플레이! 같은 서버의 실제 플레이어와 함께 즐기는 실시간 액션 RPG!</p>
@@ -169,6 +177,11 @@
       <div class="login-emblem" aria-hidden="true">✦ ⚜ ✦</div>
       <div class="form-body modal-scroll">
         <p class="form-lead">학번 · 이름 · 비밀번호를 입력하면 해당 계정의 저장 데이터를 그대로 불러옵니다.</p>
+        <!-- v8.7: 최근 로그인 원탭 — 이 기기에서 마지막으로 로그인한 계정만 localStorage에 기억 -->
+        <div id="recentLogin" class="recent-login hidden" role="status" aria-live="polite">
+          <span class="rl-ico">🕘</span><span class="rl-txt">최근 로그인 <b id="rlName">-</b> <small>· <span id="rlId">-</span> · 이 기기에만 저장</small></span>
+          <button type="button" id="btnRecentForget" class="rl-forget" title="이 기기의 최근 로그인 기록 지우기">지우기</button>
+        </div>
         <label class="field-label" for="inpLoginId">학번</label>
         <input id="inpLoginId" class="txt-inp" type="text" inputmode="numeric" maxlength="12" placeholder="10203" autocomplete="off">
         <label class="field-label" for="inpLoginName">이름</label>
@@ -434,7 +447,7 @@
   <!-- ============================== 관리자 패널 (v7 · 특별 계정 전용) ============================== -->
   <div id="modalAdmin" class="modal hidden">
     <div class="panel wide admin-panel">
-      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8.6</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
+      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8.7</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
       <div class="admin-body modal-scroll">
         <div class="admin-grid">
           <section class="admin-sec self-sec">
@@ -583,14 +596,14 @@
     <div class="splash-ring r3"></div>
     <div id="splashParticles" class="splash-particles"></div>
     <div class="splash-logo"><span class="sl1">리부트</span> <span class="sl2">김해</span><em>각성</em></div>
-    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8.6 ✦</div>
+    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8.7 ✦</div>
     <div class="splash-skip">화면을 탭하면 건너뛰기</div>
   </div>
 
-  <script src="js/data.js?v=15"></script>
-  <script src="js/accounts.js?v=15"></script>
-  <script src="js/audio.js?v=15"></script>
-  <script src="js/render.js?v=15"></script>
-  <script src="js/game.js?v=15"></script>
+  <script src="js/data.js?v=16"></script>
+  <script src="js/accounts.js?v=16"></script>
+  <script src="js/audio.js?v=16"></script>
+  <script src="js/render.js?v=16"></script>
+  <script src="js/game.js?v=16"></script>
 </body>
 </html>

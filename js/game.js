@@ -314,6 +314,7 @@
     G.acc.sound = G.acc.sound !== false;
     SFX.setEnabled(G.acc.sound);
     ensureAchSeen();
+    recentLoginRemember(account); // v8.7: 실제 로그인에 성공한 계정만 이 기기에 기억
   }
 
   /* ------------------------------------------------------- hero stats */
@@ -413,8 +414,46 @@
     $('hud').classList.toggle('hidden', name !== 'game');
     if (name === 'title') { renderTitle(); Online.stop(); }
     if (name === 'create') { Online.stop(); renderCreate(); }
-    if (name === 'login') { Online.stop(); $('loginError').textContent = ''; setTimeout(function () { try { $('inpLoginId').focus(); } catch (e) { } }, 60); }
+    if (name === 'login') { Online.stop(); $('loginError').textContent = ''; fillRecentLogin(); }
     if (name === 'server') { renderServerScreen(); ServerConfig.refresh(); }
+  }
+
+  /* ============================================== v8.7: 최근 로그인 원탭 (기기 로컬 전용)
+     이 기기의 localStorage에 '마지막으로 로그인에 성공한 계정' 하나만 기억한다.
+     · 학번 · 이름만 저장하고 비밀번호는 저장하지 않는다.
+     · Firebase /accounts 로 동기화하지 않으므로 다른 기기·다른 사람에게 노출되지 않는다.
+     · 시드/특수 계정(10327·10517)은 실제 로그인 전에는 저장되지 않고, 로그인 화면에도
+       직업·관리자 여부 같은 특별 계정 힌트를 표시하지 않는다 (v5 규칙 유지). */
+  function recentLoginGet() {
+    try {
+      const raw = localStorage.getItem(CFG.RECENT_LOGIN_KEY);
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      if (!d || !d.id || !d.name) return null;
+      return { id: String(d.id), name: String(d.name), at: Number(d.at) || 0 };
+    } catch (e) { return null; }
+  }
+  function recentLoginRemember(acc) {
+    if (!acc || !acc.id || !acc.name) return;
+    try {
+      localStorage.setItem(CFG.RECENT_LOGIN_KEY, JSON.stringify({ id: String(acc.id), name: String(acc.name), at: Date.now() }));
+    } catch (e) { /* storage unavailable */ }
+  }
+  function recentLoginForget() {
+    try { localStorage.removeItem(CFG.RECENT_LOGIN_KEY); } catch (e) { /* ignore */ }
+  }
+  function fillRecentLogin() {
+    const box = $('recentLogin'); if (!box) return;
+    const r = recentLoginGet();
+    if (!r) {
+      box.classList.add('hidden');
+      setTimeout(function () { try { $('inpLoginId').focus(); } catch (e) { } }, 60);
+      return;
+    }
+    $('rlName').textContent = r.name; $('rlId').textContent = r.id;
+    box.classList.remove('hidden');
+    $('inpLoginId').value = r.id; $('inpLoginName').value = r.name; $('inpLoginPw').value = '';
+    setTimeout(function () { try { $('inpLoginPw').focus(); } catch (e) { } }, 60);
   }
 
   function renderTitle() {
@@ -1025,8 +1064,40 @@
     /* v5: 맵별 BGM — 안전지대 · 일반 · 엘리트 · 수로왕릉 · 구산중 · PVP 6종 자동 전환 */
     SFX.setBgmTrack(kind);
     updateZoneLabels();
+    /* v8.7: 구역 이동 시 보스 격파 배너·황금 섬광 정리 */
+    const bv = $('bossVictory'); if (bv) { bv.classList.remove('show'); clearTimeout(bv.__tm); }
+    const bvf = $('bossVictoryFlash'); if (bvf) bvf.classList.remove('go');
+    document.body.classList.remove('boss-victory-on');
     if (kind === 'boss' || kind === 'final') showBossIntro(kind);
     else document.body.classList.remove('boss-intro-on');
+  }
+  /* v8.7: 보스 격파 승리 연출 — 황금 섬광 + 격파 배너 + 보상 요약 (+ 레벨업 통합) */
+  function showBossVictory(def, gold, exp, lvInfo) {
+    const el = $('bossVictory'); if (!el) return;
+    const isFinal = !!def.finalBoss;
+    const gained = (lvInfo && lvInfo.levelsGained) || 0;
+    $('bvSub').textContent = isFinal ? '👑 최종 보스 격파!' : '🏆 BOSS 격파!';
+    $('bvName').textContent = def.name;
+    $('bvGold').textContent = '🪙 +' + fmtBig(gold) + ' G';
+    $('bvExp').textContent = '⚡ EXP +' + fmtBig(exp);
+    const extra = $('bvExtra');
+    if (gained > 0) {
+      extra.textContent = '🎉 LEVEL UP! Lv.' + lvInfo.newLevel + ' · SP +' + (gained * CFG.SP_PER_LEVEL);
+      extra.className = 'bv-chip lvl';
+    } else if (isFinal) {
+      extra.textContent = '🏫 구산중 원혼왕 토벌 완료!';
+      extra.className = 'bv-chip extra';
+    } else {
+      extra.textContent = '🏆 ' + SERVER_BY_ID[G.serverId].name + ' 보스 토벌!';
+      extra.className = 'bv-chip extra';
+    }
+    el.classList.toggle('final', isFinal);
+    document.body.classList.add('boss-victory-on'); // 배너 동안 보스 HP바를 잠시 숨겨 겹침 방지
+    const fl = $('bossVictoryFlash');
+    if (fl) { fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go'); }
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(el.__tm);
+    el.__tm = setTimeout(function () { el.classList.remove('show'); document.body.classList.remove('boss-victory-on'); }, 2800);
   }
   /* v8.4: 보스 등장 연출 배너 */
   function showBossIntro(kind) {
@@ -1274,8 +1345,11 @@
       const p = G.player;
       addEffect({ kind: 'levelup', x: p.x, y: p.y + 10, color: '#ffe066', dur: 1.1 });
       burst(p.x, p.y - 50, '#ffe066', 24, 300, 8, true);
-      showLevelUpFx(acc.level);
-      toast('🎉 레벨 업! <b>Lv.' + acc.level + '</b> · SP +' + (leveled * CFG.SP_PER_LEVEL), 'lvl', 2600);
+      /* v8.7: 보스 격파 순간에는 레벨업 단독 연출·토스트를 보스 승리 배너에 통합 (겹침 방지) */
+      if (!G.bossKillFx) {
+        showLevelUpFx(acc.level);
+        toast('🎉 레벨 업! <b>Lv.' + acc.level + '</b> · SP +' + (leveled * CFG.SP_PER_LEVEL), 'lvl', 2600);
+      }
       const ni = nextAdvInfo();
       if (ni && ni.can) setTimeout(function () { toast(ni.special ? '🌟 ' + specialLabel(JOBS[acc.nodeId]) + ' 초월이 가능합니다! 캐릭터 창에서 초월하세요.' : '⚡ 전직이 가능합니다. 수련장 안내원 강산 또는 캐릭터 창에서 전직하세요.', 'gold', 3200); }, 1000);
       syncSkillsHud(); saveAcc();
@@ -1295,7 +1369,11 @@
     e.hp = 0; e.deadT = 0.5; e.state = 'dead';
     const gold = Math.round(monsterGold(def, e.level) * (1 + sv.buffs.gold));
     const exp = Math.round(monsterExp(def, e.level) * (1 + sv.buffs.exp));
+    const lvBefore = acc.level;
+    G.bossKillFx = (tier === 'boss');
     addExp(exp);
+    G.bossKillFx = false;
+    const levelsGained = acc.level - lvBefore;
     if (tier !== 'normal') popup(e.x, e.y - 100, 'EXP +' + fmtNum(exp), '#8fe0ff', 22, false, null, { rise: 60, dur: 1.05 });
     spawnLoot(e.x, e.y, gold, tier, def); // v8.3: 골드·물약은 바닥에 떨어져 자석처럼 빨려와 수집된다
     acc.stats.kills++; if (tier === 'elite') acc.stats.elite++; if (tier === 'boss') acc.stats.boss++;
@@ -1308,8 +1386,8 @@
     burst(e.x, e.y - 40, def.body, tier === 'boss' ? 30 : 10, 220, 7, false);
     shake(tier === 'boss' ? 20 : tier === 'elite' ? 9 : 4);
     if (tier === 'boss') {
-      SFX.boom(); flash(0.55);
-      toast((def.finalBoss ? '🏫👑 <b>' : '🏆 <b>') + def.name + '</b> 격파! 보상 +' + fmtNum(gold) + ' G', 'gold', 3600);
+      SFX.boom(); SFX.bossVictory(!!def.finalBoss); flash(0.45);
+      showBossVictory(def, gold, exp, { levelsGained: levelsGained, newLevel: acc.level });
       if (def.finalBoss) { addEffect({ kind: 'levelup', x: e.x, y: e.y, color: '#ff5c6a', dur: 1.6 }); }
     } else if (tier === 'elite') { SFX.boom(); toast('💥 엘리트 <b>' + def.name + '</b> 처치! +' + fmtNum(gold) + ' G', 'gold', 2000); }
     e.respawnT = tier === 'boss' ? 8 : tier === 'elite' ? 7 : 5;
@@ -4270,6 +4348,12 @@
   $('btnTitleHelp').addEventListener('click', function () { SFX.click(); openModal('modalHelp'); });
   $('btnLoginBack').addEventListener('click', function () { SFX.click(); showScreen('title'); });
   $('btnLoginGo').addEventListener('click', submitLogin);
+  $('btnRecentForget') && $('btnRecentForget').addEventListener('click', function () {
+    SFX.click(); recentLoginForget();
+    $('inpLoginId').value = ''; $('inpLoginName').value = ''; $('inpLoginPw').value = '';
+    $('recentLogin').classList.add('hidden'); $('loginError').classList.remove('show');
+    try { $('inpLoginId').focus(); } catch (e) { }
+  });
   ['inpLoginId', 'inpLoginName', 'inpLoginPw'].forEach(function (id) { $(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') submitLogin(); }); });
   $('btnCreateClose').addEventListener('click', function () { SFX.click(); showScreen('title'); });
   $('btnCheckId').addEventListener('click', checkDuplicate);
@@ -4767,7 +4851,10 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '8.6.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '8.7.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        recentLogin: recentLoginGet(), bossVictoryOn: document.body.classList.contains('boss-victory-on'),
+        cutinOn: !!(document.getElementById('cutin') && !document.getElementById('cutin').classList.contains('hidden')),
+        sfxBossVictory: (SFX._stats.bossVictory || []).slice(-6),
         codex: G.acc ? { kills: Object.assign({}, (G.acc.codex && G.acc.codex.kills) || {}), found: (G.acc.codex ? CODEX_ORDER.filter(function (id) { return codexKills(G.acc, id) > 0; }) : []), discovered: codexDiscovered(G.acc) } : null,
         ach: G.acc ? { total: ACHIEVEMENTS.length, claimed: (G.acc.ach && G.acc.ach.claimed ? G.acc.ach.claimed.slice() : []), claimable: achClaimableList(G.acc).map(function (a) { return a.id; }), states: (function () { const o = {}; ACHIEVEMENTS.forEach(function (a) { o[a.id] = achState(G.acc, a); }); return o; })() } : null,
         codexTab: G.codexTab, achSeen: Object.keys(G.achSeen || {}), achClaimFx: G.achClaimFx,
@@ -4821,7 +4908,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '8.6.0',
+    version: '8.7.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

@@ -2109,3 +2109,94 @@ body.rot-landscape .codex-pane { max-height: calc(var(--lvh, 100vh) * 0.56); }
   .bestiary-cards { grid-template-columns: repeat(2, 1fr); }
   .ach-name { font-size: 12px; }
 }
+
+/* =========================================================================
+   v8.7 (Round 7) — 최근 로그인 원탭 · 전직 컷인 모바일 보정 · 보스 격파 승리 연출
+   ========================================================================= */
+
+/* 1) 최근 로그인 원탭 칩 (이 기기에만 저장 · 비밀번호 미저장) */
+.recent-login {
+  display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; padding: 6px 10px;
+  border-radius: 12px; background: linear-gradient(180deg, rgba(255, 215, 110, .18), rgba(120, 90, 220, .16));
+  border: 1.5px solid rgba(255, 212, 90, .62); color: #fff3c8;
+  font-size: 12.5px; font-weight: 800; line-height: 1.3; box-shadow: 0 0 12px rgba(255, 200, 80, .16);
+}
+.recent-login.hidden { display: none; }
+.recent-login .rl-ico { font-size: 14px; flex: 0 0 auto; }
+.recent-login .rl-txt { flex: 1 1 auto; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.recent-login .rl-txt b { color: #ffe066; font-weight: 900; }
+.recent-login .rl-txt small { color: #c9bdf0; font-size: 10.5px; font-weight: 700; }
+.recent-login .rl-forget {
+  flex: 0 0 auto; padding: 3px 9px; border-radius: 9px; border: 1.5px solid #ffcf3f;
+  background: #2a1f4a; color: #ffd88a; font-size: 11px; font-weight: 900; line-height: 1.2;
+  cursor: pointer; touch-action: manipulation;
+}
+.recent-login .rl-forget:active { transform: translateY(1px); }
+body.landscape-ui.compact-h .recent-login { margin: 2px 0 1px; padding: 3px 7px; border-radius: 9px; font-size: 10px; gap: 4px; }
+body.landscape-ui.compact-h .recent-login .rl-ico { font-size: 11px; }
+body.landscape-ui.compact-h .recent-login .rl-txt small { font-size: 8.5px; }
+body.landscape-ui.compact-h .recent-login .rl-forget { padding: 1px 6px; font-size: 9px; border-radius: 7px; }
+
+/* 2) 전직 컷인 — 모바일에서도 이름이 잘리거나 겹치지 않게 */
+#cutin .cutin-band { box-sizing: border-box; flex: 0 0 auto; }
+#cutinSmall, #cutinBig { padding: 0 10px; white-space: nowrap; line-height: 1.15; }
+@media (max-width: 760px) and (min-height: 601px) {
+  #cutinBig { font-size: clamp(24px, 9.8vw, 40px); letter-spacing: 1px; }
+  #cutinSmall { font-size: 12.5px; letter-spacing: 3px; }
+  .cutin-band { padding: 10px 0; }
+}
+/* 가로 모바일: 컷인 띠를 얇게 + 기울기를 줄여 HUD·조작 버튼과 겹치지 않게 */
+body.landscape-ui.compact-h #cutin { padding-bottom: 8px; }
+body.landscape-ui.compact-h .cutin-band { padding: 7px 0; transform: rotate(-2deg); animation: cutinInLand 0.5s ease-out; }
+@keyframes cutinInLand { 0% { transform: rotate(-2deg) translateX(-100%) scale(0.9); } 100% { transform: rotate(-2deg) translateX(0) scale(1); } }
+body.landscape-ui.compact-h #cutinBig { font-size: 28px; }
+body.landscape-ui.compact-h #cutinSmall { font-size: 10.5px; letter-spacing: 2px; }
+
+/* 3) 보스 격파 승리 연출 — 황금 섬광 + 격파 배너 + 보상 요약 */
+.boss-victory-flash {
+  position: fixed; inset: 0; z-index: 26; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 46%, rgba(255, 252, 220, .98) 0%, rgba(255, 230, 130, .88) 20%, rgba(255, 196, 66, .46) 44%, rgba(255, 170, 30, 0) 72%);
+}
+.boss-victory-flash.go { animation: bossVictoryFlash 0.95s ease-out forwards; }
+@keyframes bossVictoryFlash { 0% { opacity: 0; } 8% { opacity: 1; } 55% { opacity: .55; } 100% { opacity: 0; } }
+#bossVictory {
+  position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%) scale(.92);
+  z-index: 32; pointer-events: none; width: min(94vw, 620px); padding: 0 6px;
+  text-align: center; opacity: 0;
+}
+#bossVictory.show { animation: bossVictoryFx 2.8s cubic-bezier(.2, .9, .3, 1) forwards; }
+@keyframes bossVictoryFx {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.35); filter: blur(7px); }
+  10% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
+  82% { opacity: 1; transform: translate(-50%, -52%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -64%) scale(.96); }
+}
+.bv-sub { font-size: clamp(13px, 3.6vw, 20px); font-weight: 900; letter-spacing: 3px; color: #fff6c8; text-shadow: 0 2px 0 #5a2a00, 0 0 14px rgba(255, 200, 60, .9); }
+.bv-name {
+  font-size: clamp(30px, 8.4vw, 58px); font-weight: 900; color: #ffe066; -webkit-text-stroke: 2px #5a2600;
+  text-shadow: 0 5px 0 #a04a00, 0 0 30px rgba(255, 200, 60, .95); letter-spacing: 1px; line-height: 1.1; margin-top: 1px; white-space: nowrap;
+}
+#bossVictory.final .bv-name { color: #ffd0d8; -webkit-text-stroke-color: #4a0a18; text-shadow: 0 5px 0 #8a1428, 0 0 32px rgba(255, 90, 110, .95); }
+.bv-line { height: 4px; margin: 7px auto; width: min(86%, 420px); border-radius: 2px; background: linear-gradient(90deg, transparent, #ffd24a, #fff6c8, #ffd24a, transparent); box-shadow: 0 0 14px rgba(255, 210, 90, .9); }
+.bv-rewards { display: flex; justify-content: center; align-items: center; gap: 5px; flex-wrap: wrap; }
+.bv-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; border-radius: 999px;
+  font-size: clamp(11.5px, 3.3vw, 16px); font-weight: 900; border: 2px solid #ffe08a; white-space: nowrap; line-height: 1.2;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .45);
+}
+.bv-chip.gold { background: linear-gradient(180deg, #fff3a8, #ffb020); color: #4a2200; }
+.bv-chip.exp { background: linear-gradient(180deg, #c8f4ff, #39a8e8); border-color: #9fe4ff; color: #062a46; }
+.bv-chip.extra { background: linear-gradient(180deg, #ffe0f0, #e05aa8); border-color: #ffb0dc; color: #4a0a2c; }
+/* 보스 HP바는 승리 배너 동안 잠시 숨겨 겹침 방지 (v8.6 입장 배너와 동일한 방식) */
+body.boss-victory-on #bossBar { opacity: 0; transition: opacity 0.15s; }
+@media (max-width: 760px) and (min-height: 601px) {
+  #bossVictory { top: 34.5%; }
+  .bv-name { font-size: clamp(28px, 9.6vw, 42px); }
+  .bv-chip { font-size: 13px; padding: 4px 9px; }
+}
+body.landscape-ui.compact-h #bossVictory { top: 44%; width: min(52vw, 380px); }
+body.landscape-ui.compact-h .bv-sub { font-size: 11px; letter-spacing: 2px; }
+body.landscape-ui.compact-h .bv-name { font-size: 28px; -webkit-text-stroke-width: 1.5px; }
+body.landscape-ui.compact-h .bv-line { height: 3px; margin: 4px auto; }
+body.landscape-ui.compact-h .bv-chip { font-size: 10.5px; padding: 2px 8px; border-width: 1.5px; }
+.bv-chip.lvl { background: linear-gradient(180deg, #fffbe0, #ffd24a 58%, #ff9d1c); border-color: #fff6c8; color: #4a1c00; }

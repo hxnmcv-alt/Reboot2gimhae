@@ -9,6 +9,7 @@ const CFG = {
   SAVE_KEY: 'reboot_gimhae_awaken_account_v1', // v2 레거시 저장(마이그레이션용)
   ACCOUNTS_KEY: 'reboot_gimhae_v3_accounts',
   SETTINGS_KEY: 'reboot_gimhae_v3_settings',
+  RECENT_LOGIN_KEY: 'reboot_gimhae_v8_recent_login', // v8.7: 이 기기에서 마지막으로 로그인한 계정만 기억 (기기 로컬 전용 · Firebase 미동기화 · 비밀번호 미저장)
   FIREBASE_URL: 'https://reboo2gimhae-default-rtdb.asia-southeast1.firebasedatabase.app', // v6: Firebase Realtime Database — 실시간 접속자 · 멀티플레이 · 기기 간 계정 · PVP 랭킹 동기화
   PRESENCE_STALE_MS: 45000, // 45초 이상 갱신 없는 접속자 기록은 만료된 것으로 간주
   PRESENCE_SYNC_MS: 350,    // 내 실시간 상태(위치·스킬·채팅) 전송 주기 (ms)

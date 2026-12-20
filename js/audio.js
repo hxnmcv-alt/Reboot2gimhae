@@ -11,7 +11,7 @@ const SFX = (function () {
   let enabled = true;
   let bgmVol = 0.55, sfxVol = 0.8;
   let bgmTimer = null, bgmStep = 0, bgmOn = false, currentTrack = 'safe';
-  const stats = { advance: [], jecheon: [], okhwang: [], lastFanfare: null, bgm: [], gacha: [], skill: [] };
+  const stats = { advance: [], jecheon: [], okhwang: [], lastFanfare: null, bgm: [], gacha: [], skill: [], bossVictory: [] };
 
   function ensure() {
     if (ctx) return true;
@@ -100,6 +100,17 @@ const SFX = (function () {
       fn(kind);
     },
     boom: function () { noise(0.3, 0.34, 0, 260, 0.5); tone(120, 0.28, 'sine', 0.26, 0, 45, 0.26); },
+    bossVictory: function (isFinal) {
+      // v8.7: 보스 격파 승리 팡파레 — 웅장한 북소리 + 상승하는 금및 아르페지오 + 반짝임
+      noise(0.42, 0.34, 0, 200, 0.5, undefined, 50);
+      tone(98, 0.5, 'sine', 0.3, 0, 44, 0.46);
+      const notes = isFinal ? [392, 523, 659, 784, 1047, 1319, 1568] : [392, 523, 659, 784, 1047, 1319];
+      notes.forEach(function (f, i) { tone(f, 0.42, 'triangle', 0.14, 0.06 + i * 0.085); tone(f * 2, 0.3, 'sine', 0.06, 0.06 + i * 0.085 + 0.01); });
+      [1047, 1319, 1568, 2093].forEach(function (f, i) { tone(f, 0.5, 'sine', 0.05, 0.62 + i * 0.03, f * 1.01, 0.46); });
+      noise(0.6, 0.1, 0.5, 5200, 1.5, undefined, 1800);
+      stats.bossVictory.push({ final: !!isFinal, at: Date.now() });
+      if (stats.bossVictory.length > 20) stats.bossVictory.shift();
+    },
     dash: function () { noise(0.14, 0.16, 0, 2600, 1.4); tone(600, 0.1, 'sine', 0.08, 0, 1200, 0.09); },
     hurt: function () { tone(220, 0.16, 'sawtooth', 0.16, 0, 90, 0.15); noise(0.1, 0.14, 0, 500, 0.8); },
     coin: function () { tone(988, 0.07, 'square', 0.1, 0); tone(1319, 0.12, 'square', 0.1, 0.06); },
