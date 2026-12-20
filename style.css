@@ -96,7 +96,8 @@ body.frame-portrait::before { content: ""; position: fixed; inset: 0; z-index: -
 .buff-chip.caracal { background: linear-gradient(180deg, #ffcf8a, #d98a3c); color: #3a1e00; }
 
 #hudRight { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
-.hud-menu-grid { display: grid; grid-template-columns: repeat(2, 54px); gap: 4px; }
+/* v8.6: HUD 메뉴 9버튼 = 3×3 대칭 그리드 (고아 버튼 없음) */
+.hud-menu-grid { display: grid; grid-template-columns: repeat(3, 54px); gap: 4px; }
 .hud-quick-row { display: flex; gap: 4px; }
 .menu-btn {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 4px 2px 3px; border-radius: 11px; border: 2px solid var(--gold);
@@ -430,7 +431,7 @@ body.frame-portrait::before { content: ""; position: fixed; inset: 0; z-index: -
   #hudPortrait { width: 36px; height: 36px; flex-basis: 36px; } #hudName { font-size: 13px; } #hudJob { font-size: 10px; }
   .bar { height: 13px; } .bar span { font-size: 9.5px; } .bar.exp { height: 8px; } .bar.exp span { font-size: 8px; }
   .hud-row { font-size: 10.5px; gap: 6px; } .hud-zone { font-size: 9.5px; } #questTrackName { font-size: 11.5px; } #questTrackDesc { font-size: 9.5px; }
-  .hud-menu-grid { grid-template-columns: repeat(4, 46px); }
+  .hud-menu-grid { grid-template-columns: repeat(3, 46px); }
   .hud-right { gap: 4px; } .menu-btn { font-size: 8.5px; padding: 3px 1px 2px; } .menu-btn .mi { font-size: 13px; }
   .menu-btn.round { width: 34px; height: 26px; font-size: 12px; } .menu-btn.round.wide { width: 58px; font-size: 11px; }
   #bossBar { top: 4px; width: 38vw; } .boss-name { font-size: 12.5px; } #bossLv { font-size: 9.5px; } .boss-track { height: 12px; }
@@ -453,14 +454,14 @@ body.frame-portrait::before { content: ""; position: fixed; inset: 0; z-index: -
 /* 얇은 가로 화면 (모바일 가로/회전모드) */
 @media (min-width: 600px) and (max-height: 560px) {
   #hudLeft { width: 170px; } .hud-card.quest { display: none; } #buffStrip { position: absolute; top: 4px; left: 180px; flex-direction: column; }
-  #hudRight .hud-menu-grid { grid-template-columns: repeat(4, 46px); }
+  #hudRight .hud-menu-grid { grid-template-columns: repeat(3, 46px); }
   #joyZone { width: 112px; height: 112px; }
   #actions { transform: scale(0.82); transform-origin: right bottom; }
   #dialogue { bottom: 120px; } #toastWrap { top: 66px; }
   #arenaHud { top: 44px; }
 }
 @media (max-width: 380px) {
-  #hudLeft { width: 158px; } .hud-menu-grid { grid-template-columns: repeat(4, 42px); }
+  #hudLeft { width: 158px; } .hud-menu-grid { grid-template-columns: repeat(3, 42px); }
   #joyZone { width: 106px; height: 106px; } #actions { transform: scale(0.8); transform-origin: right bottom; }
 }
 
@@ -703,7 +704,7 @@ body.frame-portrait::before { content: ""; position: fixed; inset: 0; z-index: -
   .hud-zone { font-size: 8.5px; margin-top: 2px; } .q-head { font-size: 9px; }
   #questTrackName { font-size: 10.5px; } #questTrackDesc { font-size: 8.5px; } #questTrackProg { font-size: 9px; }
   .hud-card.quest { padding: 3px 6px 4px; opacity: .92; }
-  .hud-menu-grid { grid-template-columns: repeat(4, 40px); gap: 3px; }
+  .hud-menu-grid { grid-template-columns: repeat(3, 40px); gap: 3px; }
   .menu-btn { font-size: 7.5px; padding: 2px 1px 2px; border-radius: 9px; } .menu-btn .mi { font-size: 12px; }
   .menu-btn.round { width: 30px; height: 23px; font-size: 11px; } .menu-btn.round.wide { width: 50px; font-size: 10px; }
   #toastWrap { top: 76px; }
@@ -712,7 +713,7 @@ body.frame-portrait::before { content: ""; position: fixed; inset: 0; z-index: -
 }
 @media (min-width: 600px) and (max-height: 560px) {
   #hudLeft { width: 148px; } .hud-card.quest { display: none; }
-  #hudRight .hud-menu-grid { grid-template-columns: repeat(4, 38px); }
+  #hudRight .hud-menu-grid { grid-template-columns: repeat(3, 38px); }
   #joyZone { width: 42%; height: 70%; }
   #tutorialBox { bottom: 10px; width: min(400px, 44vw); }
 }
@@ -1185,7 +1186,7 @@ body.landscape-ui.compact-h.gift-on #toastWrap { top: 112px; }
   #screenTitle.title-screen, #screenLogin.login-screen { padding: 5px; }
   #hudLeft { width: 148px; }
   .hud-card.quest { display: none; }
-  #hudRight .hud-menu-grid { grid-template-columns: repeat(4, 34px); }
+  #hudRight .hud-menu-grid { grid-template-columns: repeat(3, 34px); }
   #joyZone { width: 42%; height: 68%; }
 }
 body.landscape-ui.compact-h .screen { padding: 4px; }
@@ -1207,7 +1208,7 @@ body.landscape-ui.compact-h .hud-card.quest { display: none; }
 body.landscape-ui.compact-h #buffStrip { flex-direction: row; flex-wrap: wrap; gap: 2px; max-width: 148px; }
 body.landscape-ui.compact-h #buffStrip .buff-chip { font-size: 7.5px; padding: 1px 4px; border-width: 1.5px; }
 body.landscape-ui.compact-h #hudRight { top: max(4px, env(safe-area-inset-top)); right: max(4px, env(safe-area-inset-right)); gap: 3px; }
-body.landscape-ui.compact-h .hud-menu-grid { grid-template-columns: repeat(4, 34px); gap: 3px; }
+body.landscape-ui.compact-h .hud-menu-grid { grid-template-columns: repeat(3, 34px); gap: 3px; }
 body.landscape-ui.compact-h .menu-btn { font-size: 6.8px; padding: 2px 0 1px; border-radius: 8px; border-width: 1.5px; }
 body.landscape-ui.compact-h .menu-btn .mi { font-size: 10.5px; }
 body.landscape-ui.compact-h .hud-quick-row { gap: 3px; }
@@ -1693,12 +1694,14 @@ body.rot-landscape #modalAdmin .admin-body { max-height: calc(var(--lvh, 100vh) 
   #giftBanner { top: 250px !important; }
   body.gift-on #toastWrap { top: 328px !important; }
   #hudLeft { width: min(158px, 41vw); }
-  #hudRight .hud-menu-grid { grid-template-columns: repeat(4, 42px); gap: 4px; }
-  .menu-btn { font-size: 8px; min-height: 34px; }
-  .menu-btn .mi { font-size: 13px; }
-  .menu-btn.round { width: 34px; height: 27px; }
-  .menu-btn.round.wide { width: 54px; }
-  .hud-quick-row { gap: 4px; }
+  /* v8.6: 9버튼 3×3 대칭 그리드(48px×40px 썸 탭) + 퀵 줄을 같은 158px 폭에 맞춤 */
+  #hudRight .hud-menu-grid { grid-template-columns: repeat(3, 50px); gap: 4px; }
+  .menu-btn { font-size: 8px; min-height: 40px; padding: 4px 1px 3px; }
+  .menu-btn .mi { font-size: 14px; }
+  .menu-btn.round { width: 32px; height: 29px; }
+  .menu-btn.round.wide { width: 50px; font-size: 9.5px; }
+  .menu-btn.round.wide.admin-btn { width: 58px; font-size: 9.5px; }
+  .hud-quick-row { gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 158px; }
   #tutorialBox { bottom: 226px; }
   .abtn.ctx { left: auto !important; right: 12px !important; bottom: 186px !important; transform: none !important; }
   .abtn.ctx:active { transform: translateY(2px) !important; }
@@ -1867,6 +1870,9 @@ body.hud-editing #hud::before { content: ""; position: absolute; inset: 0; z-ind
   text-align: center; opacity: 0; padding: 8px 30px 10px; width: min(92vw, 640px);
 }
 #bossIntro.show { animation: bossIntroFx 2.5s cubic-bezier(.2, .9, .3, 1) forwards; }
+/* v8.6: 입장 배너가 떠 있는 동안 보스 HP바를 숨겨 세로 모바일에서 겹침 제거 */
+body.boss-intro-on #bossBar { opacity: 0; }
+#bossBar { transition: opacity 0.25s; }
 .bi-sub { font-size: clamp(11px, 3.4vw, 15px); font-weight: 900; letter-spacing: 2px; color: #ffe0e6; text-shadow: 0 2px 0 #2a0a12, 0 0 12px rgba(255, 60, 90, .85); }
 .bi-name {
   font-size: clamp(30px, 8.4vw, 58px); font-weight: 900; color: #fff3c0; -webkit-text-stroke: 2.5px #3a0a14;

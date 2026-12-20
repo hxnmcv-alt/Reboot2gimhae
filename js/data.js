@@ -29,6 +29,11 @@ const CFG = {
   EGG_ANIM_MS: 1250,
   REVIVE_INVULN: 1.8, // v8.4: 부활 직후 무적 시간(초) — 보스·엘리트 구역 즉사 방지
   PET_ASSIST_CD: 1.9, // v8.4: 펫 지원 공격 기본 쿨다운(초)
+  BOSS_AGGRO_VIEW: 0.55, // v8.6: 보스가 깨어나는 거리 = 화면 세로(viewH) 비율
+  BOSS_AGGRO_MIN: 300,   // v8.6: 보스 어그로 최소 거리(월드 px) — 가로 모바일 등 화면이 좁을 때
+  BOSS_AGGRO_MAX: 620,   // v8.6: 보스 어그로 최대 거리(월드 px) — 세로 모바일에서 보스가 보이는 거리
+  BOSS_AGGRO_LEAVE: 1.35, // v8.6: 전투 이탈 판정 배율 (어그로 거리 × 1.35)
+  BOSS_WAKE_GRACE: 0.9,  // v8.6: 보스가 깨어난 뒤 첫 공격까지 유예(초)
   WORLD_W: 4400,
   WORLD_H: 3200,
 };

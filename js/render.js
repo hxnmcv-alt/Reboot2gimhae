@@ -36,11 +36,11 @@ const R = (function () {
     try {
       caracalImg = new Image();
       caracalImg.onload = function () { caracalReady = true; };
-      caracalImg.src = 'assets/caracal-acc.png?v=14';
+      caracalImg.src = 'assets/caracal-acc.png?v=15';
       dogeImg = new Image();
       dogeImg.onload = function () { dogeReady = true; };
-      dogeImg.src = 'assets/doge-acc.png?v=14';
-      [['suroKing', 'assets/boss-suroking.png?v=14'], ['gosanLord', 'assets/boss-gosan.png?v=14']].forEach(function (bp) {
+      dogeImg.src = 'assets/doge-acc.png?v=15';
+      [['suroKing', 'assets/boss-suroking.png?v=15'], ['gosanLord', 'assets/boss-gosan.png?v=15']].forEach(function (bp) {
         const im = new Image();
         im.onload = function () { bossReady[bp[0]] = true; };
         im.src = bp[1]; bossImg[bp[0]] = im;

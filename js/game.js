@@ -1026,6 +1026,7 @@
     SFX.setBgmTrack(kind);
     updateZoneLabels();
     if (kind === 'boss' || kind === 'final') showBossIntro(kind);
+    else document.body.classList.remove('boss-intro-on');
   }
   /* v8.4: 보스 등장 연출 배너 */
   function showBossIntro(kind) {
@@ -1035,8 +1036,10 @@
     else if (kind === 'boss') { const sv = SERVER_BY_ID[G.serverId]; const def = MONSTERS[sv.boss]; sub = sv.zones.boss.name + ' · 최종 보스'; name = def ? def.name : '보스'; }
     if (!name) return;
     $('biSub').textContent = sub; $('biName').textContent = name;
+    /* v8.6: 보스 등장 연출 배너 — 세로 모바일에서 보스 HP바와 겹치지 않도록 body.boss-intro-on으로 HP바를 잠시 숨김 */
+    document.body.classList.add('boss-intro-on');
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
-    clearTimeout(el.__tm); el.__tm = setTimeout(function () { el.classList.remove('show'); }, 2500);
+    clearTimeout(el.__tm); el.__tm = setTimeout(function () { el.classList.remove('show'); document.body.classList.remove('boss-intro-on'); }, 2500);
   }
   function updateZoneLabels() {
     const sv = SERVER_BY_ID[G.serverId];
@@ -1073,6 +1076,7 @@
       uid: G.uid++, def: def, x: x, y: y, homeX: x, homeY: y, level: level, hp: hp, maxHp: hp,
       radius: def.radius, facing: 1, state: 'idle', stateT: 0, windupDur: def.windup, atkCd: 0, specialCd: rand(2.5, 4.5),
       hitFlash: 0, spawnT: 0.4, deadT: 0, respawnT: 0, stunT: 0, phase: 1, bossCd: 1.6, patternIdx: 0, hitKick: 0,
+      aggro: false, wakeT: 0,
       animT: Math.random() * 5, wanderT: rand(1, 3), tx: x, ty: y, chargeDir: 0, chargeHit: false, hpShowT: 0,
     };
     G.enemies.push(e); return e;
@@ -1080,6 +1084,7 @@
   function respawnEnemy(e) {
     e.hp = e.maxHp; e.x = e.homeX; e.y = e.homeY; e.state = 'idle'; e.stateT = 0; e.deadT = 0; e.spawnT = 0.4;
     e.stunT = 0; e.phase = 1; e.bossCd = 1.6; e.patternIdx = 0; e.specialCd = rand(2.5, 4.5); e.hitFlash = 0;
+    e.aggro = false; e.wakeT = 0;
     if (e.def.pvp) { e.state = 'intro'; e.stateT = 0; }
   }
 
@@ -2322,6 +2327,11 @@
 
   /* --------------------------------------------------------- enemy AI */
   function enrageMul(e) { return e.def.tier === 'boss' ? (e.phase >= 4 ? 1.45 : e.phase === 3 ? 1.25 : e.phase === 2 ? 1.12 : 1) : e.def.pvp ? 1 : 1; }
+  /* v8.6: 보스 어그로 거리 — 현재 화면 세로 크기에 맞춰 보스가 화면에 보이는 거리에서만 깨어난다 */
+  function bossAggroRange() {
+    const vh = (typeof R !== 'undefined' && R && R.viewH) ? R.viewH : 600;
+    return clamp(vh * (CFG.BOSS_AGGRO_VIEW || 0.55), CFG.BOSS_AGGRO_MIN || 300, CFG.BOSS_AGGRO_MAX || 620);
+  }
   function damagePlayer(raw, opts) {
     const acc = G.acc; const H = G.H; const p = G.player;
     if (G.dead) return;
@@ -2488,6 +2498,25 @@
 
   function updateBoss(e, dt, d, dx, dy) {
     const def = e.def; const now = G.time;
+    e.facing = dx >= 0 ? 1 : -1;
+    /* v8.6: 보스 어그로 게이트 — 플레이어가 전투 범위에 들어오기 전에는 제단/교정 홈에서 대기하고
+       공격 패턴(해골 폭발·탄막·돌진 등)을 쓰지 않는다. 범위를 크게 벗어나면 진정하고 홈으로 복귀. */
+    const aggroR = bossAggroRange();
+    if (!e.aggro) {
+      if ((d <= aggroR || e.hp < e.maxHp) && e.hp > 0) {
+        e.aggro = true; e.wakeT = now; e.state = 'idle'; e.stateT = 0;
+        e.bossCd = CFG.BOSS_WAKE_GRACE || 0.9;
+        toast('⚔ <b>' + def.name + '</b>이(가) 깨어났다!', 'bad', 1500);
+      } else {
+        const hd = Math.hypot(e.homeX - e.x, e.homeY - e.y);
+        if (hd > 8) { const sp = Math.min(def.spd * 0.8 * dt, hd); e.x += (e.homeX - e.x) / hd * sp; e.y += (e.homeY - e.y) / hd * sp; }
+        e.bossCd = Math.max(e.bossCd, CFG.BOSS_WAKE_GRACE || 0.9);
+        return;
+      }
+    } else if (d > aggroR * (CFG.BOSS_AGGRO_LEAVE || 1.35)) {
+      e.aggro = false; e.state = 'idle'; e.stateT = 0; e.chargeNext = 0; e.bossCd = CFG.BOSS_WAKE_GRACE || 0.9;
+      return;
+    }
     if (e.state === 'charge') { handleBossCharge(e, dt); return; }
     if (e.state === 'stunned') return;
     if (e.state === 'windup') { e.stateT += dt; if (e.stateT >= e.windupDur) { e.state = 'recover'; e.stateT = 0; } return; }
@@ -2914,10 +2943,21 @@
     if (G.zoneKind === 'boss' || G.zoneKind === 'final' || G.zoneKind === 'pvp') {
       const b = G.enemies[0];
       if (b && b.hp > 0) {
-        /* v8.4: 멀리서는 플레이어를 따라가고(스폰 직후 내 캐릭터가 보이도록), 가까워지면 보스·배경을 프레이밍 */
+        /* v8.6: 카메라 프레이밍 개선 — 시야 상한(viewH의 24%/18%) 안에서만 위로 당겨
+           플레이어가 화면 아래 조작 버튼에 가려지지 않고 보스·제단이 함께 보이도록 */
         const dist = Math.hypot(b.x - p.x, b.y - p.y);
-        const w = clamp(1 - (dist - 360) / 820, 0, 0.9);
-        if (w > 0) focusY = (p.y * (1 - w) + b.y * w) - (G.zoneKind === 'final' ? 170 * w : G.zoneKind === 'boss' ? 140 * w : 0);
+        const viewH = (typeof R !== 'undefined' && R && R.viewH) ? R.viewH : 600;
+        if (G.zoneKind === 'pvp') {
+          const maxPull = viewH * 0.18;
+          const blend = clamp((1000 - dist) / 300, 0, 1);
+          const pull = clamp((p.y - b.y) * 0.5, -maxPull, maxPull) * blend;
+          focusY = p.y - pull;
+        } else {
+          const maxPull = viewH * 0.24;
+          const blend = clamp((1300 - dist) / 400, 0, 1);
+          const pull = clamp((p.y - b.y) * 0.5 + 140, -maxPull, maxPull) * blend;
+          focusY = p.y - pull;
+        }
       }
     }
     const ringFx = G.rings.length ? G.rings.map(function (r) { const pr = clamp((r.r - 24) / Math.max(1, r.maxR - 24), 0, 1); return { kind: 'ringShock', x: r.x, y: r.y, r: r.r, maxR: r.maxR, color: r.color, width: r.width, t: pr, dur: 1 }; }) : [];
@@ -4713,11 +4753,13 @@
         enemies: G.enemies.length, dummies: G.dummies.length,
         player: G.player ? { x: Math.round(G.player.x), y: Math.round(G.player.y), hp: G.acc ? Math.round(G.acc.hp) : 0, mp: G.acc ? Math.round(G.acc.mp) : 0, invulnT: Math.round((G.player.invulnT || 0) * 100) / 100, grace: (G.player.invulnT || 0) > 0.35, cds: { q: Math.round((G.player.cds.q || 0) * 100) / 100, w: Math.round((G.player.cds.w || 0) * 100) / 100, e: Math.round((G.player.cds.e || 0) * 100) / 100 } } : null,
         cam: G.cam ? { x: Math.round(G.cam.x), y: Math.round(G.cam.y) } : null, bossSpawn: G.zone && G.zone.bossSpawn ? { x: G.zone.bossSpawn.x, y: G.zone.bossSpawn.y } : null,
+        bossAggroRange: (G.zoneKind === 'boss' || G.zoneKind === 'final' || G.zoneKind === 'pvp') ? Math.round(bossAggroRange()) : null,
+        bossIntroOn: document.body.classList.contains('boss-intro-on'),
         nearNpc: G.nearNpc ? G.nearNpc.id : null, dialogue: !!G.dialogue,
         dummy: { total: G.dummyTotal, dps: Math.round(currentDps()), best: Math.round(G.dummyBest) },
         fx: G.effects.length, popups: G.popups.length, dead: G.dead,
         enemiesAlive: G.enemies.filter(function (e) { return e.hp > 0; }).length,
-        enemyList: G.enemies.map(function (e) { return { name: e.def.name, tier: e.def.tier, state: e.state, level: e.level, hp: Math.round(e.hp), maxHp: e.maxHp, x: Math.round(e.x), y: Math.round(e.y), hitKick: Math.round((e.hitKick || 0) * 100) / 100, knockT: Math.round((e.knockT || 0) * 100) / 100 }; }),
+        enemyList: G.enemies.map(function (e) { return { name: e.def.name, tier: e.def.tier, state: e.state, level: e.level, hp: Math.round(e.hp), maxHp: e.maxHp, x: Math.round(e.x), y: Math.round(e.y), hitKick: Math.round((e.hitKick || 0) * 100) / 100, knockT: Math.round((e.knockT || 0) * 100) / 100, aggro: !!e.aggro, bossCd: Math.round((e.bossCd || 0) * 100) / 100 }; }),
         telegraphs: (G.effects || []).filter(function (e) { return e.kind === 'telegraphCircle' || e.kind === 'telegraphLine'; }).map(function (e) { return { kind: e.kind, x: Math.round(e.x), y: Math.round(e.y), radius: Math.round(e.radius || e.width || 0), len: Math.round(e.length || 0), t: Math.round(e.t * 100) / 100, dur: Math.round(e.dur * 100) / 100 }; }),
         shots: G.shots.length, rings: G.rings.length, orbs: G.orbs.length,
         pvp: pv, pvpState: G.pvpState,
@@ -4725,7 +4767,7 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '8.5.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '8.6.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
         codex: G.acc ? { kills: Object.assign({}, (G.acc.codex && G.acc.codex.kills) || {}), found: (G.acc.codex ? CODEX_ORDER.filter(function (id) { return codexKills(G.acc, id) > 0; }) : []), discovered: codexDiscovered(G.acc) } : null,
         ach: G.acc ? { total: ACHIEVEMENTS.length, claimed: (G.acc.ach && G.acc.ach.claimed ? G.acc.ach.claimed.slice() : []), claimable: achClaimableList(G.acc).map(function (a) { return a.id; }), states: (function () { const o = {}; ACHIEVEMENTS.forEach(function (a) { o[a.id] = achState(G.acc, a); }); return o; })() } : null,
         codexTab: G.codexTab, achSeen: Object.keys(G.achSeen || {}), achClaimFx: G.achClaimFx,
@@ -4779,7 +4821,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '8.5.0',
+    version: '8.6.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
