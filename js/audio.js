@@ -11,7 +11,7 @@ const SFX = (function () {
   let enabled = true;
   let bgmVol = 0.55, sfxVol = 0.8;
   let bgmTimer = null, bgmStep = 0, bgmOn = false, currentTrack = 'safe';
-  const stats = { advance: [], jecheon: [], okhwang: [], lastFanfare: null, bgm: [], gacha: [] };
+  const stats = { advance: [], jecheon: [], okhwang: [], lastFanfare: null, bgm: [], gacha: [], skill: [] };
 
   function ensure() {
     if (ctx) return true;
@@ -87,11 +87,14 @@ const SFX = (function () {
       if (crit) tone(880, 0.14, 'triangle', 0.14, 0.02, 1320, 0.1);
     },
     slash: function () { noise(0.12, 0.22, 0, 1800, 0.6); tone(700, 0.1, 'sawtooth', 0.07, 0, 220, 0.1); },
-    skill: function (kind) {
-      const base = kind === 'beam' ? 300 : kind === 'meteors' ? 160 : kind === 'nova' ? 240 : 420;
-      tone(base, 0.22, 'sawtooth', 0.16, 0, base * 2.4, 0.18);
-      tone(base * 1.5, 0.26, 'triangle', 0.12, 0.05, base * 3, 0.2);
-      noise(0.2, 0.16, 0.02, kind === 'beam' ? 2400 : 1200, 0.7);
+    skill: function (kind, weaponKind, jobId) {
+      if (!ensure()) return;
+      resume();
+      const key = skillKeyFor(kind, weaponKind || '', jobId || '');
+      stats.skill.push({ kind: kind || '', weapon: weaponKind || '', jobId: jobId || '', key: key, at: Date.now() });
+      if (stats.skill.length > 40) stats.skill.shift();
+      const fn = SKILL_SFX[key] || SKILL_SFX.arcane;
+      fn(kind);
     },
     boom: function () { noise(0.3, 0.34, 0, 260, 0.5); tone(120, 0.28, 'sine', 0.26, 0, 45, 0.26); },
     dash: function () { noise(0.14, 0.16, 0, 2600, 1.4); tone(600, 0.1, 'sine', 0.08, 0, 1200, 0.09); },
@@ -143,6 +146,131 @@ const SFX = (function () {
     playBgm: function (id) { return setBgmTrack(id); },
     getBgmTrack: function () { return currentTrack; },
     setBgmTempo: function (fast) { return setBgmTrack(fast ? 'normal' : 'safe'); },
+  };
+
+
+  /* =========================================================================
+     v8: 스킬·직업별 차별화된 합성 효과음 (검격 · 연타 · 총성 · 대포 · 활 · 단검 · 아케인 · 방패 · 성광 · 류트 · 번개 · 메테오 ...)
+     ========================================================================= */
+  function skillKeyFor(kind, wk, jobId) {
+    // v8: 제천대성(불꽃·여의봉·분신) vs 옥황상제(천벌·옥새·성좌) — 완전히 다른 스킬 효과음
+    if (jobId === 'jecheon') {
+      if (kind === 'ruyiSlam') return 'ruyiSlam';
+      if (kind === 'clones') return 'clones';
+      if (kind === 'fireTornado') return 'fireTornado';
+      if (kind === 'fireBurst') return 'fireBurst';
+      if (kind === 'dashStrike') return 'fireDash';
+      if (kind === 'beam' || kind === 'nova') return 'holy';
+      if (kind === 'meteors' || kind === 'aoe') return 'meteor';
+      if (kind === 'chain') return 'lightning';
+      return 'goldSlash';
+    }
+    if (jobId === 'okhwang') {
+      if (kind === 'heavenBolts') return 'heavenBolts';
+      if (kind === 'jadeSeal') return 'jadeSeal';
+      if (kind === 'starRay') return 'starRay';
+      if (kind === 'dashStrike') return 'thunderDash';
+      if (kind === 'chain') return 'lightning';
+      if (kind === 'beam' || kind === 'nova') return 'holy';
+      if (kind === 'aoe' || kind === 'meteors') return 'thunderNova';
+      return 'thunderNova';
+    }
+    if (kind === 'multi' || kind === 'uppercut') {
+      return wk === 'fist' ? 'punch' : wk === 'gun' ? 'gunburst' : wk === 'launcher' ? 'rocket' : wk === 'cannon' ? 'cannon' : wk === 'bow' ? 'bowRapid' : wk === 'dagger' ? 'dagger' : 'slash';
+    }
+    if (kind === 'slash' || kind === 'spin' || kind === 'wave') {
+      return wk === 'shield' ? 'shield' : (wk === 'holySword' || wk === 'holyStaff') ? 'holy' : wk === 'magicSword' ? 'magic' : wk === 'dagger' ? 'dagger' : 'slash';
+    }
+    if (kind === 'projectile') {
+      return wk === 'gun' ? 'gun' : wk === 'launcher' ? 'rocket' : wk === 'cannon' ? 'cannon' : wk === 'bow' ? 'bow' : wk === 'holyStaff' ? 'holy' : wk === 'lute' ? 'lute' : wk === 'tome' ? 'arcane' : 'fire';
+    }
+    if (kind === 'beam') {
+      return (wk === 'cannon' || wk === 'launcher') ? 'cannon' : wk === 'lute' ? 'lute' : wk === 'magicSword' ? 'magic' : (wk === 'holyStaff' || wk === 'holySword') ? 'holy' : wk === 'bow' ? 'bowRapid' : 'beam';
+    }
+    if (kind === 'nova') return (wk === 'holyStaff' || wk === 'holySword') ? 'holy' : wk === 'lute' ? 'lute' : wk === 'shield' ? 'shield' : 'nova';
+    if (kind === 'aoe') return (wk === 'cannon' || wk === 'launcher') ? 'cannon' : 'boom';
+    if (kind === 'chain') return 'lightning';
+    if (kind === 'meteors') return 'meteor';
+    if (kind === 'dashStrike') return 'dash';
+    return 'arcane';
+  }
+  const SKILL_SFX = {
+    slash: function () { noise(0.1, 0.26, 0, 3200, 0.9, undefined, 900); tone(980, 0.13, 'sawtooth', 0.1, 0, 260, 0.12); tone(1560, 0.16, 'triangle', 0.06, 0.02, 3200, 0.13); },
+    magic: function () { noise(0.14, 0.16, 0, 2400, 1.2, undefined, 5200); tone(520, 0.2, 'triangle', 0.11, 0, 1240, 0.18); tone(780, 0.24, 'sine', 0.09, 0.04, 2080, 0.2); },
+    holy: function () { [523, 784, 1047, 1568].forEach(function (f, i) { tone(f, 0.34, 'sine', 0.09, i * 0.035, f * 1.01, 0.3); }); noise(0.26, 0.1, 0.02, 6400, 1.4, undefined, 2200); tone(261, 0.4, 'triangle', 0.07, 0.02); },
+    punch: function () { [0, 0.06, 0.12, 0.18].forEach(function (w, i) { noise(0.06, 0.24, w, 420 + i * 80, 0.7, undefined, 180); tone(120 - i * 10, 0.07, 'square', 0.13, w, 60, 0.06); }); },
+    gunburst: function () { [0, 0.07, 0.14, 0.21].forEach(function (w) { noise(0.05, 0.24, w, 3600, 1.8, undefined, 700); tone(900, 0.05, 'square', 0.08, w, 200, 0.05); }); },
+    gun: function () { noise(0.09, 0.32, 0, 4200, 2.0, undefined, 500); tone(1100, 0.08, 'square', 0.14, 0, 180, 0.08); tone(220, 0.12, 'sine', 0.1, 0.01, 70, 0.11); },
+    rocket: function () { noise(0.38, 0.2, 0, 900, 0.8, undefined, 4200); tone(180, 0.34, 'sawtooth', 0.1, 0, 760, 0.3); },
+    cannon: function () { noise(0.4, 0.36, 0, 180, 0.5, undefined, 45); tone(86, 0.42, 'sine', 0.3, 0, 32, 0.4); tone(160, 0.16, 'square', 0.12, 0, 60, 0.14); noise(0.22, 0.14, 0.05, 1800, 0.8, undefined, 320); },
+    bow: function () { tone(210, 0.1, 'triangle', 0.16, 0, 640, 0.09); noise(0.06, 0.18, 0, 5200, 2.6, undefined, 1400); tone(1280, 0.14, 'sine', 0.06, 0.02, 2100, 0.12); },
+    bowRapid: function () { [0, 0.07, 0.14, 0.21, 0.28].forEach(function (w) { noise(0.04, 0.16, w, 4800, 2.6, undefined, 1600); tone(260, 0.06, 'triangle', 0.11, w, 700, 0.05); }); },
+    dagger: function () { [0, 0.07].forEach(function (w, i) { noise(0.07, 0.22, w, 4600 + i * 600, 2.2, undefined, 1700); tone(1480 + i * 260, 0.1, 'sawtooth', 0.09, w, 360, 0.09); }); },
+    staff: function () { tone(660, 0.26, 'sine', 0.11, 0, 1320, 0.22); noise(0.18, 0.12, 0.02, 2600, 1.6, undefined, 5200); tone(990, 0.2, 'triangle', 0.06, 0.05, 1980, 0.18); },
+    arcane: function () { [523, 659, 880, 1175].forEach(function (f, i) { tone(f, 0.24, 'sine', 0.09, i * 0.035, f * 1.25, 0.2); }); noise(0.22, 0.1, 0.03, 3600, 1.8, undefined, 7200); },
+    shield: function () { noise(0.14, 0.3, 0, 240, 0.7, undefined, 120); tone(140, 0.2, 'square', 0.18, 0, 70, 0.18); tone(620, 0.22, 'triangle', 0.09, 0.02, 480, 0.2); },
+    tome: function () { [392, 523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.3, 'sine', 0.08, i * 0.05, f * 1.02, 0.26); }); noise(0.3, 0.07, 0.05, 1800, 1.4, undefined, 4600); },
+    lute: function () { [330, 440, 554, 659, 880].forEach(function (f, i) { tone(f, 0.34, 'triangle', 0.1, i * 0.045); tone(f * 2, 0.18, 'sine', 0.04, i * 0.045 + 0.01); }); noise(0.07, 0.08, 0.02, 4200, 2.0); },
+    fire: function () { noise(0.26, 0.22, 0, 700, 0.7, undefined, 200); tone(300, 0.24, 'sawtooth', 0.1, 0, 90, 0.22); noise(0.18, 0.1, 0.05, 2600, 1.0); },
+    boom: function () { noise(0.3, 0.34, 0, 240, 0.5, undefined, 60); tone(110, 0.3, 'sine', 0.26, 0, 40, 0.28); tone(220, 0.12, 'square', 0.1, 0, 80, 0.1); },
+    nova: function () { tone(240, 0.34, 'sine', 0.16, 0, 960, 0.3); tone(360, 0.32, 'triangle', 0.1, 0.04, 1440, 0.28); noise(0.34, 0.18, 0.02, 1400, 0.9, undefined, 5200); },
+    beam: function () { tone(200, 0.42, 'sawtooth', 0.15, 0, 620, 0.34); tone(400, 0.42, 'square', 0.08, 0.02, 1240, 0.36); noise(0.4, 0.16, 0.02, 2200, 1.1, undefined, 6400); },
+    lightning: function () { for (let i = 0; i < 5; i++) { noise(0.05, 0.24, i * 0.055, 4200 + (i % 2) * 2400, 2.2, undefined, 1200); tone(1400 - i * 180, 0.05, 'sawtooth', 0.09, i * 0.055, 320, 0.05); } tone(110, 0.24, 'sine', 0.12, 0, 60, 0.22); },
+    meteor: function () { [0, 0.1, 0.2].forEach(function (w, i) { tone(1800 - i * 240, 0.3, 'sawtooth', 0.07, w, 260, 0.28); noise(0.26, 0.1, w, 1400, 0.9, undefined, 260); }); noise(0.42, 0.3, 0.26, 200, 0.5, undefined, 45); tone(96, 0.4, 'sine', 0.24, 0.26, 36, 0.38); },
+    dash: function () { noise(0.16, 0.22, 0, 3800, 1.4, undefined, 900); tone(760, 0.14, 'sawtooth', 0.09, 0.02, 240, 0.12); },
+    /* ---- v8: 제천대성 전용 (금빛 여의봉 · 분신 · 화염) ---- */
+    goldSlash: function () { noise(0.13, 0.24, 0, 2600, 0.8, undefined, 1400); tone(440, 0.22, 'sawtooth', 0.12, 0, 990, 0.2); tone(1470, 0.2, 'triangle', 0.09, 0.02, 2940, 0.18); tone(110, 0.16, 'sine', 0.1, 0.02); },
+    ruyiSlam: function () {
+      // 거대 여의봉이 하늘에서 휘둘러지는 윙 + 지면 강타 폭음 + 금빛 울림
+      noise(0.34, 0.2, 0, 2400, 0.9, undefined, 260); tone(1200, 0.32, 'sawtooth', 0.1, 0, 140, 0.3);
+      noise(0.46, 0.4, 0.24, 150, 0.5, undefined, 38); tone(72, 0.5, 'sine', 0.34, 0.24, 26, 0.46); tone(160, 0.2, 'square', 0.14, 0.24, 50, 0.18);
+      [523, 784, 1047].forEach(function (f, i) { tone(f, 0.5, 'triangle', 0.07, 0.3 + i * 0.02, f * 0.99, 0.46); });
+      noise(0.24, 0.16, 0.3, 3200, 1.2, undefined, 600);
+    },
+    clones: function () {
+      // 분신들이 사방에서 잇달아 내리치는 연속 금빛 스윙 (5연타)
+      for (let i = 0; i < 5; i++) { const w = i * 0.085; noise(0.06, 0.2, w, 3400 + (i % 2) * 1200, 1.6, undefined, 900); tone(980 - i * 70, 0.08, 'sawtooth', 0.11, w, 420, 0.07); tone(1960 - i * 90, 0.07, 'triangle', 0.06, w + 0.01, 900, 0.06); }
+      tone(1320, 0.3, 'triangle', 0.09, 0.42, 1760, 0.26); tone(660, 0.3, 'square', 0.05, 0.42, 990, 0.26);
+    },
+    fireTornado: function () {
+      // 소용돌이치는 화염 회오리 — 저음 럼블 + 상승하는 화염 노이즈 + 타닥거림
+      noise(0.9, 0.24, 0, 300, 0.6, undefined, 2600); tone(90, 0.9, 'sawtooth', 0.13, 0, 220, 0.85);
+      for (let i = 0; i < 6; i++) noise(0.07, 0.12, 0.08 + i * 0.13, 1400 + i * 320, 1.0, undefined, 700);
+      tone(330, 0.7, 'triangle', 0.07, 0.05, 880, 0.6);
+    },
+    fireBurst: function () {
+      // 화안(火眼)이 모였다가 대폭발 — 차징 상승음 → 강렬한 불꽃 폭발
+      tone(220, 0.26, 'sine', 0.12, 0, 880, 0.26); tone(440, 0.26, 'triangle', 0.08, 0.03, 1760, 0.24);
+      noise(0.5, 0.42, 0.27, 160, 0.5, undefined, 40); tone(64, 0.55, 'sine', 0.36, 0.27, 24, 0.5);
+      noise(0.4, 0.24, 0.3, 2800, 0.8, undefined, 320); tone(760, 0.3, 'sawtooth', 0.12, 0.27, 120, 0.28);
+      [392, 523, 784, 1047].forEach(function (f, i) { tone(f, 0.46, 'triangle', 0.07, 0.33 + i * 0.025, f * 0.98, 0.4); });
+    },
+    fireDash: function () { noise(0.2, 0.24, 0, 4200, 1.3, undefined, 700); tone(820, 0.16, 'sawtooth', 0.1, 0.02, 180, 0.14); noise(0.26, 0.16, 0.05, 900, 0.7, undefined, 260); tone(140, 0.22, 'sine', 0.12, 0.03, 70, 0.2); },
+    /* ---- v8: 옥황상제 전용 (천벌 뇌전 · 옥새 · 성좌 광선) ---- */
+    thunderNova: function () { noise(0.24, 0.24, 0, 240, 0.6, undefined, 80); tone(110, 0.3, 'sine', 0.2, 0, 42, 0.28); for (let i = 0; i < 4; i++) noise(0.05, 0.2, i * 0.06, 4600 + i * 900, 2.4, undefined, 1500); tone(1320, 0.3, 'sine', 0.09, 0.03, 1980, 0.26); tone(660, 0.36, 'triangle', 0.07, 0.04, 660, 0.3); },
+    thunderDash: function () { for (let i = 0; i < 3; i++) noise(0.04, 0.22, i * 0.045, 5200, 2.6, undefined, 1800); tone(1600, 0.14, 'sawtooth', 0.1, 0.02, 320, 0.12); tone(130, 0.18, 'sine', 0.1, 0.02, 70, 0.16); },
+    heavenBolts: function () {
+      // 하늘에서 내리꽂히는 다중 천벌 벼락 — 날카로운 벼락 크랙 + 천둥 럼블이 여러 번
+      for (let i = 0; i < 4; i++) {
+        const w = i * 0.085;
+        noise(0.07, 0.3, w, 5200 + (i % 2) * 1800, 2.4, undefined, 1100); tone(1900 - i * 140, 0.07, 'sawtooth', 0.11, w, 300, 0.06);
+        noise(0.3, 0.16, w + 0.03, 180, 0.5, undefined, 45); tone(84, 0.32, 'sine', 0.16, w + 0.03, 36, 0.3);
+      }
+      tone(2637, 0.26, 'sine', 0.06, 0.18, 3520, 0.22); tone(1319, 0.4, 'triangle', 0.07, 0.26);
+    },
+    jadeSeal: function () {
+      // 거대 옥새가 하늘에서 내려와 짓누르는 소리 — 낙하 바람 + 청옥 울림 + 묵직한 충격
+      noise(0.4, 0.2, 0, 700, 0.6, undefined, 180); tone(300, 0.4, 'sawtooth', 0.08, 0, 90, 0.38);
+      [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, 0.5, 'sine', 0.07, 0.06 + i * 0.03, f * 1.002, 0.44); });
+      noise(0.46, 0.38, 0.42, 120, 0.5, undefined, 36); tone(58, 0.52, 'sine', 0.34, 0.42, 22, 0.48); tone(140, 0.22, 'square', 0.12, 0.42, 46, 0.2);
+      gong(0.46, 0.16, 196);
+    },
+    starRay: function () {
+      // 성좌가 정렬되며 천상의 광선이 내려꽂히는 소리 — 천상의 종소리 + 하강 빔
+      [659, 880, 1109, 1319, 1760].forEach(function (f, i) { tone(f, 0.44, 'sine', 0.085, i * 0.03, f * 1.003, 0.4); tone(f * 2, 0.26, 'triangle', 0.04, i * 0.03 + 0.01); });
+      noise(0.5, 0.14, 0.1, 6200, 1.6, undefined, 1400); tone(1047, 0.5, 'sine', 0.11, 0.22, 2093, 0.42); tone(523, 0.5, 'sawtooth', 0.07, 0.22, 1047, 0.42);
+      tone(1568, 0.36, 'triangle', 0.07, 0.38, 1568, 0.3);
+    },
   };
 
   /* =========================================================================

@@ -20,13 +20,15 @@
   /* ------------------------------------------------------ game state */
   const G = {
     screen: 'title', accountId: null, acc: null, H: null,
-    settings: { bgm: 0.55, sfx: 0.8, fx: 1, orientation: 'auto', layout: { preset: 'default' } },
+    settings: { bgm: 0.55, sfx: 0.8, fx: 1, orientation: 'auto', damageNumbers: true, quality: 'high', layout: { preset: 'default' } },
     serverId: 1, zoneKind: 'safe', zone: null, player: null,
     buffs: { atk: { v: 0, until: 0 }, spd: { v: 0, until: 0 } },
     enemies: [], dummies: [], effects: [], popups: [], particles: [], orbs: [], shots: [], pending: [], rings: [], decals: [],
     pet: { x: 0, y: 0, dir: 1, def: null },
     time: 0, cam: null, shake: 0, flash: 0, hitStop: 0,
-    portalDwell: 0, portalCooldown: 0, activePortal: null,
+    portalDwell: 0, portalCooldown: 0, activePortal: null, nearPortal: null,
+    pvpMatch: null, pvpQueue: { active: false, joinedAt: 0, busy: false, lastPoll: 0 },
+    autoSaveT: 20, lastAutoSave: 0, autoSaves: 0, pvpLastResult: null,
     dummyTotal: 0, dummyRecent: [], dummyLastHit: -99, dummyWindowStart: 0, dummyBest: 0,
     dead: false, deadTimer: 0, lastHurt: -99,
     modalOpen: null, dialogue: null, gacha: null, advSel: -1, advOptions: [], advCanvases: [],
@@ -37,7 +39,7 @@
     guideIdx: 0, shopKind: 'accessory', hintTimer: null, frameNo: 0,
     idChecked: { id: '', name: '', ok: false },
     pvpTimer: 0, pvpState: 'idle', pvpNotice: '', pvpBannerT: 0,
-    pvpRemote: [], pvpSyncSig: '', pvpSyncT: 0,
+    pvpRemote: [], pvpSyncSig: '', pvpSyncT: 0, pvpResultOpen: false,
     lastSkill: null, lastAttackT: 0, chat: { open: false, bubble: null },
     fanfare: null,
     layoutEditing: null, layoutEditItems: null, ctrlScale: 1, joyR: 52, joyKnobMax: 42, splashDone: false, tutCache: '',
@@ -169,6 +171,8 @@
           G.settings.sfx = clamp(typeof d.sfx === 'number' ? d.sfx : 0.8, 0, 1);
           G.settings.fx = clamp(typeof d.fx === 'number' ? d.fx : 1, 0, 1);
           if (['auto', 'portrait', 'landscape'].indexOf(d.orientation) >= 0) G.settings.orientation = d.orientation;
+          if (typeof d.damageNumbers === 'boolean') G.settings.damageNumbers = d.damageNumbers;
+          if (['high', 'medium', 'low'].indexOf(d.quality) >= 0) G.settings.quality = d.quality;
           G.settings.layout = sanitizeLayout(d.layout);
         }
       }
@@ -180,6 +184,12 @@
   function applyAudioSettings() {
     SFX.setVolumes(G.settings.bgm, G.settings.sfx);
     if (R.setFx) R.setFx(G.settings.fx);
+    applyQuality();
+  }
+  function applyQuality() {
+    const q = G.settings.quality || 'high';
+    document.body.dataset.quality = q;
+    if (R.setQuality) R.setQuality(q);
   }
   function applyOrientation() {
     const s = G.settings.orientation || 'auto';
@@ -933,7 +943,7 @@
   /* =============================================================== GAME */
   function buildPlayerState() {
     return {
-      x: 1500, y: 1100, dir: 1, moving: false, walkT: 0, facing: -Math.PI / 2, lastMoveAngle: -Math.PI / 2,
+      x: 2200, y: 1600, dir: 1, moving: false, walkT: 0, facing: -Math.PI / 2, lastMoveAngle: -Math.PI / 2,
       attackCd: 0, attackAnim: 0, attackDur: 0.26, comboIdx: -1, comboTimer: 0,
       dashT: 0, dashVx: 0, dashVy: 0, dashCd: 0, invulnT: 0, hurtT: 0,
       shield: 0, shieldUntil: 0, cds: { q: 0, w: 0, e: 0 }, potionCd: 0,
@@ -962,12 +972,12 @@
     saveAcc(); syncSkillsHud();
   }
   function safeReturnPos(fromKind) {
-    if (fromKind === 'normal') return { x: 1500, y: 290 };
-    if (fromKind === 'elite') return { x: 2700, y: 1100 };
-    if (fromKind === 'boss') return { x: 260, y: 1100 };
-    if (fromKind === 'pvp') return { x: 1500, y: 1930 };
-    if (fromKind === 'final') return { x: 700, y: 1860 };
-    return { x: 1500, y: 1100 };
+    if (fromKind === 'normal') return { x: 2200, y: 330 };
+    if (fromKind === 'elite') return { x: 4160, y: 1600 };
+    if (fromKind === 'boss') return { x: 260, y: 1600 };
+    if (fromKind === 'pvp') return { x: 2200, y: 2930 };
+    if (fromKind === 'final') return { x: 830, y: 2870 };
+    return { x: 2200, y: 1600 };
   }
   function loadZone(kind, fromKind) {
     const acc = G.acc;
@@ -986,7 +996,7 @@
       const dh = Math.round(2000000 * levelFactor(acc.level));
       G.dummies = G.zone.dummies.map(function (d) { return Object.assign({}, d, { hp: dh, maxHp: dh, wobble: 0, flash: 0, resetT: 0 }); });
     } else if (kind === 'pvp') {
-      G.pvpTimer = 1.4; G.pvpState = 'wait';
+      G.pvpTimer = 0; G.pvpState = G.pvpMatch ? 'fight' : 'lobby';
     } else {
       spawnEnemies(kind);
     }
@@ -1018,12 +1028,14 @@
       return points[0];
     };
     if (kind === 'normal') {
-      const count = Math.max(5, Math.round(9 * density));
-      for (let i = 0; i < count; i++) { const pt = nextPoint(); const def = MONSTERS[Math.random() < 0.05 ? 'boar' : pick(NORMAL_ROSTER)]; addEnemy(def, pt.x + rand(-20, 20), pt.y + rand(-14, 14), acc.level); }
+      // v8: 넓어진 들판에 잡몹이 가득! (밀도 × 22마리)
+      const count = Math.max(12, Math.round(22 * density));
+      for (let i = 0; i < count; i++) { const pt = nextPoint(); const def = MONSTERS[Math.random() < 0.07 ? 'boar' : pick(NORMAL_ROSTER)]; addEnemy(def, pt.x + rand(-20, 20), pt.y + rand(-14, 14), acc.level); }
     } else {
-      const elites = Math.max(3, Math.round(4 * density));
+      const elites = Math.max(4, Math.round(6 * density));
       for (let i = 0; i < elites; i++) { const pt = nextPoint(); addEnemy(MONSTERS[pick(ELITE_ROSTER)], pt.x, pt.y, Math.min(CFG.MAX_LEVEL, acc.level + 2)); }
-      for (let i = 0; i < 3; i++) { const pt = nextPoint(); addEnemy(MONSTERS[pick(NORMAL_ROSTER)], pt.x, pt.y, acc.level); }
+      const normals = Math.max(6, Math.round(9 * density));
+      for (let i = 0; i < normals; i++) { const pt = nextPoint(); addEnemy(MONSTERS[pick(NORMAL_ROSTER)], pt.x, pt.y, acc.level); }
     }
   }
   function addEnemy(def, x, y, level) {
@@ -1143,6 +1155,12 @@
     if (sk) {
       if (sk.knock && e.def.tier === 'normal') { e.stunT = Math.max(e.stunT, 0.45); e.knockT = 0.16; e.knockVx = Math.cos(opts.dir) * sk.knock * 2.2; e.knockVy = Math.sin(opts.dir) * sk.knock * 2.2; }
       if (sk.freeze && e.def.tier !== 'boss' && e.def.tier !== 'pvp') e.stunT = Math.max(e.stunT, sk.freeze);
+    }
+    if (e.def.pvpRemote) {
+      // v8: 실시간 1v1 PVP — 로컬 상대에게 피해 이벤트를 전송 (상대 HP는 상대 클라이언트가 결정)
+      sendPvpDamage(amount, crit);
+      e.hp = Math.max(1, e.hp - amount);
+      return;
     }
     if (e.hp <= 0) killEnemy(e);
   }
@@ -1267,86 +1285,539 @@
     const body = { id: G.accountId, name: G.acc.name, jobId: G.acc.nodeId, level: G.acc.level, rating: pv.rating, wins: pv.wins, losses: pv.losses, streak: pv.streak, best: pv.best, serverId: G.serverId, updatedAt: now };
     fbPut('/pvp/' + encodeURIComponent(G.accountId) + '.json', body);
   }
-  function spawnChallenger() {
-    const acc = G.acc; const pv = pvpData(); const zone = G.zone;
-    const step = Math.floor((pv.rating - 1000) / 100);
-    // 실제 온라인 플레이어가 PVP 랭킹에 있으면 65% 확률로 실제 플레이어 캐릭터가 도전한다
-    const realPool = (G.pvpRemote || []).filter(function (p) { return p && String(p.id) !== String(G.accountId) && p.name && JOBS[p.jobId]; });
-    let build, lv, ratingForMatch, hp;
-    if (realPool.length && Math.random() < 0.65) {
-      const near = realPool.slice().sort(function (a, b) { return Math.abs(a.rating - pv.rating) - Math.abs(b.rating - pv.rating); }).slice(0, 3);
-      const rp = pick(near);
-      build = { name: rp.name, title: pvpTier(rp.rating).name + ' 도전자', nodeId: rp.jobId, color: (JOBS[rp.jobId] || JOBS.sword).color, realId: rp.id };
-      lv = clamp(Math.round(rp.level), 1, CFG.MAX_LEVEL);
-      ratingForMatch = Math.max(800, Math.round(rp.rating + rand(-10, 10)));
-      hp = Math.round(650000 * 7 * levelFactor(lv) * (1 + Math.max(0, rp.rating - 1000) / 1800) * 1.05);
-    } else {
-      build = pick(CHALLENGERS);
-      lv = clamp(Math.round(acc.level + Math.max(0, step) + (pv.streak > 2 ? 1 : 0)), 1, CFG.MAX_LEVEL);
-      ratingForMatch = Math.max(800, pv.rating + Math.round(rand(-30, 40)));
-      hp = Math.round(650000 * 7 * levelFactor(lv) * (1 + Math.max(0, pv.rating - 1000) / 1800) * (1 + pv.streak * 0.08));
-    }
-    const chibi = JOBS[build.nodeId] || JOBS.sword;
-    const def = {
-      id: 'challenger', name: build.name, title: build.title, tier: 'pvp', kind: 'challenger', chibi: chibi,
-      body: build.color || chibi.color, accent: build.color || chibi.color, eye: '#fff', scale: 1.05, hpMult: 1, atkMult: 1, spd: 168, radius: 34,
-      expMult: 1, goldMult: 1, range: 82, atkCd: 1.05, windup: 0.42, pvp: true, pvpTitle: build.title, pvpRating: ratingForMatch,
-      realPlayer: !!build.realId, realId: build.realId || null,
-    };
-    const e = addEnemy(def, zone.bossSpawn.x, zone.bossSpawn.y, lv);
-    e.maxHp = hp; e.hp = hp; e.state = 'intro'; e.stateT = 0; e.spawnT = 0.2; e.arenaAtk = 132 * 1.25 * levelFactor(lv);
-    e.pvpSkillCd = 2.2; e.aiMode = 'idle';
-    G.pvpState = 'fight'; G.pvpBannerT = 2.2;
-    G.pvpNotice = build.name + ' 도전!';
-    toast('⚔ <b>PVP 매치</b> — ' + (build.realId ? '🎮 실제 플레이어 ' : '') + build.title + ' <b>' + esc(build.name) + '</b> 등장!', 'gold', 2200);
-    SFX.portal();
-  }
-  function pvpVictory(e) {
+  /* =====================================================================
+     v8: 실시간 온라인 1v1 PVP (AI 없음 · 실제 Firebase 플레이어 전용)
+     · 대기열 /pvpQueue/{serverId}/{accountId}.json
+     · 매칭 포인터 /pvpMatchOf/{accountId}.json → /pvpMatches/{matchId}.json
+     · 실시간 전투 동기화: state/{id}, dmg/{id}, result
+     ===================================================================== */
+  function pvpEnc(v) { return encodeURIComponent(String(v == null ? '' : v)); }
+  function pvpQueuePath(serverId, id) { return '/pvpQueue/' + serverId + '/' + pvpEnc(id) + '.json'; }
+  function pvpPointerPath(id) { return '/pvpMatchOf/' + pvpEnc(id) + '.json'; }
+  function pvpMatchBase(mid) { return '/pvpMatches/' + pvpEnc(mid); }
+  function pvpMatchPath(mid) { return pvpMatchBase(mid) + '.json'; }
+
+  function pvpRewardWin(opp, reason) {
     const acc = G.acc; const pv = pvpData(); const sv = SERVER_BY_ID[G.serverId];
-    e.hp = 0; e.deadT = 0.6; e.state = 'dead';
     const before = pv.rating;
-    const gain = 24 + Math.min(24, pv.streak * 3) + (e.level > acc.level ? 6 : 0);
+    const gain = 24 + Math.min(24, pv.streak * 3) + ((opp && opp.level > acc.level) ? 6 : 0);
     pv.rating += gain; pv.wins++; pv.streak++; if (pv.rating > pv.best) pv.best = pv.rating;
-    const gold = Math.round(monsterGold(e.def, e.level) * 14 * (1 + sv.buffs.gold));
+    const gold = Math.round(560 * 14 * levelFactor(acc.level) * (1 + (sv.buffs.gold || 0)));
     const exp = Math.round(expNeed(acc.level) * 0.9);
     acc.gold += gold; addExp(exp);
-    popup(e.x, e.y - 90, '+' + fmtNum(gold) + ' G', '#ffd24a', 28, false, null);
-    burst(e.x, e.y - 40, '#ff4f8a', 40, 420, 9, true); burst(e.x, e.y - 40, '#ffd24a', 26, 260, 7);
+    const p = G.player;
+    if (p) { popup(p.x, p.y - 110, '+' + fmtNum(gold) + ' G', '#ffd24a', 28, false, null); burst(p.x, p.y - 40, '#ffd24a', 36, 380, 9, true); }
     shake(14); SFX.levelup(); flash(0.4);
-    toast('🏆 <b>PVP 승리!</b> ' + (e.def.realPlayer ? '🎮 실제 플레이어 ' : '') + esc(e.def.name) + ' 격파 · 랭크 +' + gain + ' (' + before + ' → <b>' + pv.rating + '</b>)', 'gold', 3200);
-    G.pvpState = 'won'; G.pvpTimer = 2.6; G.pvpNotice = '승리! 랭크 +' + gain;
+    toast('🏆 <b>PVP 승리!</b> ' + esc(opp ? opp.name : '상대') + ' 격파 · 랭크 +' + gain + ' (' + before + ' → <b>' + pv.rating + '</b>)', 'gold', 3400);
+    G.pvpState = 'won';
     saveAcc(); syncPvpProfile(true); refreshPvpRemote();
+    return { win: true, before: before, after: pv.rating, gain: gain, gold: gold, exp: exp };
   }
-  function pvpDefeat() {
+  function pvpRewardLose(opp) {
     const acc = G.acc; const pv = pvpData();
     const before = pv.rating;
     pv.losses++; pv.streak = 0; pv.rating = Math.max(800, pv.rating - 16);
-    toast('💀 <b>PVP 패배…</b> 랭크 ' + before + ' → <b>' + pv.rating + '</b> · 아레나에서 다시 도전!', 'bad', 3000);
-    G.pvpState = 'lost'; G.pvpTimer = 2.0; saveAcc(); syncPvpProfile(true);
+    toast('💀 <b>PVP 패배…</b> ' + esc(opp ? opp.name : '상대') + '에게 패배 · 랭크 ' + before + ' → <b>' + pv.rating + '</b>', 'bad', 3200);
+    G.pvpState = 'lost';
+    saveAcc(); syncPvpProfile(true); refreshPvpRemote();
+    return { win: false, before: before, after: pv.rating, gain: pv.rating - before };
+  }
+  function pvpVictory(e) { return pvpRewardWin(e && e.def ? { name: e.def.name, level: e.level } : null, 'win'); }
+  function pvpDefeat() { return pvpRewardLose(null); }
+
+  /* ---- 대기열 & 매칭 ---- */
+  function startPvpQueue() {
+    if (G.dead) return;
+    if (!onlineConnected()) { toast('🌐 온라인 연결이 필요합니다 (Firebase 미연결).', 'bad', 2400); SFX.deny(); return; }
+    if (G.pvpMatch) { toast('이미 PVP 대전 중입니다!', 'bad', 1600); return; }
+    if (G.pvpQueue.active) return;
+    const acc = G.acc; if (!acc) return;
+    const pv = pvpData(); const id = String(G.accountId); const now = Date.now();
+    computeHero();
+    const payload = { id: id, name: acc.name, jobId: acc.nodeId, level: acc.level, rating: pv.rating, hpMax: G.H.hpMax, serverId: G.serverId, ts: now };
+    G.pvpQueue = { active: true, joinedAt: now, busy: false, lastPoll: 0 };
+    G.pvpLastResult = null;
+    closeModal('modalPvp'); closeAllModals();
+    fbDelete(pvpPointerPath(id));
+    fbPut(pvpQueuePath(G.serverId, id), payload);
+    const sv = SERVER_BY_ID[G.serverId];
+    setText($('pwServer'), sv.title + ' ' + sv.name + ' · ' + acc.name + ' (Lv.' + acc.level + ')');
+    setText($('pwStatus'), '대기열에 입장했습니다. 다른 플레이어가 PVP 플레이를 누르면 바로 매칭됩니다!');
+    $('pvpWait').classList.remove('hidden');
+    $('pvpExitBtn').classList.add('hidden');
+    GeoGame.start();
+    SFX.portal(); G.pvpState = 'queue';
+  }
+  function stopPvpQueue(userLeave) {
+    const was = G.pvpQueue.active;
+    G.pvpQueue.active = false; G.pvpQueue.busy = false;
+    GeoGame.stop();
+    const w = $('pvpWait'); if (w) w.classList.add('hidden');
+    if (G.accountId && onlineConnected()) fbDelete(pvpQueuePath(G.serverId, G.accountId));
+    if (G.pvpState === 'queue') G.pvpState = G.pvpMatch ? 'fight' : 'idle';
+    if (G.zoneKind === 'pvp' && G.screen === 'game' && !G.pvpMatch) $('pvpExitBtn').classList.remove('hidden');
+    if (userLeave && was) { toast('🚪 PVP 대기열에서 나왔습니다.', 'good', 1800); SFX.click(); }
+  }
+  function pvpQueueTick() {
+    const q = G.pvpQueue; if (!q.active || q.busy) return;
+    const now = Date.now();
+    if (now - q.lastPoll < 550) return;
+    q.lastPoll = now; q.busy = true;
+    const id = String(G.accountId);
+    const done = function () { q.busy = false; };
+    fbGet(pvpPointerPath(id)).then(function (mid) {
+      if (!q.active) { done(); return null; }
+      if (mid && typeof mid === 'string') {
+        return fbGet(pvpMatchPath(mid)).then(function (match) {
+          if (!q.active || !match || typeof match !== 'object') return 'scan';
+          const isMine = (match.host && String(match.host.id) === id) || (match.guest && String(match.guest.id) === id);
+          if (isMine && match.status === 'live') { joinPvpMatch(mid, match); return null; }
+          if (isMine && match.status !== 'live') fbDelete(pvpPointerPath(id));
+          if (!isMine) fbDelete(pvpPointerPath(id));
+          return 'scan';
+        });
+      }
+      return 'scan';
+    }).then(function (r) {
+      if (r !== 'scan' || !q.active) { done(); return null; }
+      return fbGet('/pvpQueue/' + G.serverId + '.json').then(function (data) {
+        if (!q.active || !data || typeof data !== 'object') { done(); return; }
+        const now2 = Date.now();
+        const others = [];
+        Object.keys(data).forEach(function (k) {
+          const p = data[k]; if (!p || typeof p !== 'object') return;
+          if (String(p.id || k) === id) return;
+          if (!p.name || !JOBS[p.jobId]) return;
+          if (now2 - (Number(p.ts) || 0) > (CFG.PVP_QUEUE_STALE_MS || 15000)) return;
+          others.push({ id: String(p.id || k), name: String(p.name), jobId: p.jobId, level: Number(p.level) || 1, rating: Number(p.rating) || 1000, hpMax: Number(p.hpMax) || 1000, ts: Number(p.ts) || 0 });
+        });
+        if (!others.length) {
+          if (q.active) setText($('pwStatus'), '상대를 찾는 중… (' + Math.floor((now2 - q.joinedAt) / 1000) + '초 경과) · 지오메트릭스로 실력을 뽐내 보세요!');
+          done(); return;
+        }
+        others.sort(function (a, b) { return a.ts - b.ts || String(a.id).localeCompare(String(b.id)); });
+        const other = others[0];
+        const iAmHost = q.joinedAt < other.ts || (q.joinedAt === other.ts && id < other.id);
+        if (!iAmHost) { setText($('pwStatus'), '🎯 상대 발견! 매칭 연결 중… (' + other.name + ')'); done(); return; }
+        const pv = pvpData();
+        const mid = 'm' + G.serverId + '_' + now2.toString(36) + '_' + id + '_' + other.id;
+        const meProf = { id: id, name: G.acc.name, jobId: G.acc.nodeId, level: G.acc.level, rating: pv.rating, hpMax: G.H.hpMax };
+        const match = { status: 'live', serverId: G.serverId, createdAt: now2, host: meProf, guest: other, seed: Math.floor(Math.random() * 1e9) };
+        q.busy = true;
+        return fbPut(pvpMatchPath(mid), match).then(function () {
+          return Promise.all([fbPut(pvpPointerPath(id), mid), fbPut(pvpPointerPath(other.id), mid)]);
+        }).then(function () {
+          fbDelete(pvpQueuePath(G.serverId, id)); fbDelete(pvpQueuePath(G.serverId, other.id));
+          if (q.active) joinPvpMatch(mid, match);
+          done();
+        });
+      });
+    }).catch(function () { done(); });
+  }
+  function joinPvpMatch(matchId, match) {
+    const id = String(G.accountId);
+    const isHost = !!(match.host && String(match.host.id) === id);
+    const oppP = isHost ? match.guest : match.host;
+    if (!oppP || !oppP.id) return;
+    G.pvpQueue.active = false; G.pvpQueue.busy = false;
+    GeoGame.stop(); $('pvpWait').classList.add('hidden');
+    fbDelete(pvpQueuePath(G.serverId, id));
+    const acc = G.acc; computeHero();
+    G.pvpMatch = {
+      id: matchId, role: isHost ? 'host' : 'guest', oppId: String(oppP.id), opp: oppP, me: isHost ? match.host : match.guest,
+      startedAt: Date.now(), lastSend: 0, lastPoll: 0, sending: false, polling: false,
+      incoming: [], dmgSeq: 0, seenDmg: {}, oppState: null, lastOppTs: Date.now(), oppSkillSeen: 0,
+      pendingSkill: null, result: null, doneAt: 0, seed: match.seed || 0,
+    };
+    G.pvpState = 'fight'; G.dead = false; G.deadTimer = 0;
+    closeAllModals(); closeDialogue(); $('deathFx').classList.add('hidden'); $('pvpResult').classList.add('hidden');
+    G.player.invulnT = 0; G.player.dashT = 0; G.player.cds = { q: 0, w: 0, e: 0 };
+    loadZone('pvp');
+    const p = G.player; const cx = G.zone.arena.x, cy = G.zone.arena.y;
+    // v8: 양쪽 클라이언트가 같은 월드 좌표를 공유한다 (host = 왼쪽, guest = 오른쪽)
+    const myX = isHost ? cx - 360 : cx + 360, oppX = isHost ? cx + 360 : cx - 360;
+    p.x = myX; p.y = cy + 40; p.dir = isHost ? 1 : -1; p.facing = isHost ? 0 : Math.PI;
+    acc.hp = G.H.hpMax; acc.mp = G.H.mpMax;
+    const chibi = JOBS[oppP.jobId] || JOBS.sword;
+    const oppMaxHp = Math.max(1, Math.round(Number(oppP.hpMax) || 1000));
+    const def = {
+      id: 'pvpOpp', name: oppP.name, title: '실시간 1v1', tier: 'pvp', kind: 'challenger', chibi: chibi,
+      body: chibi.color, accent: chibi.color, eye: '#fff', scale: 1.05, hpMult: 1, atkMult: 1, spd: 168, radius: 34,
+      expMult: 1, goldMult: 1, range: 80, atkCd: 1, windup: 0.4, pvp: true, pvpRemote: true, realPlayer: true, realId: String(oppP.id),
+      pvpRating: Math.round(Number(oppP.rating) || 1000), pvpTitle: 'Lv.' + (Number(oppP.level) || 1) + ' · ' + chibi.name,
+    };
+    const e = addEnemy(def, oppX, cy + 40, clamp(Number(oppP.level) || 1, 1, CFG.MAX_LEVEL));
+    e.maxHp = oppMaxHp; e.hp = oppMaxHp; e.spawnT = 0; e.state = 'chase'; e.stateT = 0;
+    e.rx = oppX; e.ry = cy + 40; e.remote = true; e.remoteAtk = 0; e.remoteMoving = false; e.remoteFacing = isHost ? Math.PI : 0;
+    G.enemies = [e];
+    $('bossBar').classList.remove('hidden'); $('pvpExitBtn').classList.remove('hidden'); $('arenaHud').classList.remove('hidden');
+    updateZoneLabels(); $('arenaHud').classList.remove('hidden');
+    flash(0.5); SFX.portal(); shake(8);
+    toast('⚔ <b>실시간 1v1 매칭 성공!</b> vs <b>' + esc(oppP.name) + '</b> (' + chibi.name + ' Lv.' + (oppP.level || 1) + ') — 쓰러뜨려라!', 'gold', 3200);
+    pvpSendState(true);
+  }
+  function pvpSendState(force) {
+    const m = G.pvpMatch; if (!m || m.result || !onlineConnected()) return;
+    const now = Date.now();
+    if (!force) { if (m.sending) return; if (now - m.lastSend < (CFG.PVP_SYNC_MS || 130)) return; }
+    const p = G.player, acc = G.acc, H = G.H;
+    m.sending = true; m.lastSend = now;
+    const sk = (m.pendingSkill && now - m.pendingSkill.ts < 900) ? m.pendingSkill : null;
+    const body = {
+      id: String(G.accountId), x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, facing: Math.round((p.facing || 0) * 100) / 100,
+      hp: Math.max(0, Math.round(acc.hp)), hpMax: H.hpMax, moving: p.moving ? 1 : 0,
+      atk: (p.attackAnim > 0 && p.attackDur > 0) ? Math.round((p.attackAnim / p.attackDur) * 100) / 100 : 0,
+      skill: sk, dead: acc.hp <= 0 ? 1 : 0, ts: now,
+    };
+    if (sk && now - sk.ts > 650) m.pendingSkill = null;
+    fbPut(pvpMatchBase(m.id) + '/state/' + pvpEnc(G.accountId) + '.json', body).then(function () { m.sending = false; }, function () { m.sending = false; });
+  }
+  function notifyPvpSkill(sk, dir) {
+    const m = G.pvpMatch; if (!m || m.result) return;
+    m.pendingSkill = { name: sk.name || '', type: sk.type || 'slash', color: sk.color || '#ffe066', dir: Math.round((dir || 0) * 100) / 100, ts: Date.now() };
+    pvpSendState(true);
+  }
+  function sendPvpDamage(amount, crit) {
+    const m = G.pvpMatch; if (!m || m.result || !onlineConnected()) return;
+    m.dmgSeq = (m.dmgSeq || 0) + 1;
+    const ev = { dmg: Math.max(1, Math.round(amount)), crit: !!crit, from: String(G.accountId), ts: Date.now() };
+    fbPut(pvpMatchBase(m.id) + '/dmg/' + pvpEnc(m.oppId) + '/' + Date.now() + '_' + m.dmgSeq + '.json', ev);
+  }
+  function castRemoteSkillFx(sk, e) {
+    const dir = Number(sk.dir) || (Number(e.remoteFacing) || 0);
+    const col = sk.color || '#ffe066';
+    const t = sk.type || 'slash';
+    const kind = (t === 'nova' || t === 'aoe' || t === 'meteors' || t === 'fireBurst' || t === 'jadeSeal' || t === 'fireTornado') ? 'nova' : (t === 'beam' || t === 'starRay') ? 'beam' : (t === 'projectile') ? 'spark' : (t === 'chain') ? 'chain' : (t === 'heavenBolts') ? 'nova' : 'slash';
+    if (kind === 'chain') {
+      const pts = [{ x: e.x, y: e.y - 26 }, { x: e.x + Math.cos(dir) * 220, y: e.y - 26 + Math.sin(dir) * 120 }, { x: e.x + Math.cos(dir) * 360, y: e.y - 26 + Math.sin(dir) * 200 }];
+      addEffect({ kind: 'chain', points: pts, color: col, dur: 0.36 });
+    } else {
+      addEffect({ kind: kind, x: e.x, y: e.y - 26, dir: dir, radius: 210, arc: 1.7, range: 260, length: 480, width: 84, color: col, dur: 0.36, seed: Math.random() * 6 });
+    }
+    addEffect({ kind: 'spellCircle', x: e.x, y: e.y - 6, radius: 74, color: col, dur: 0.42 });
+    const m = G.pvpMatch;
+    const oj = (m && m.opp && JOBS[m.opp.jobId]) || JOBS.sword;
+    SFX.skill(t, (oj.weapon && oj.weapon.kind) || 'sword', oj.special || null);
+    popup(e.x, e.y - 122, sk.name || '스킬!', col, 22, false, null, { dur: 0.8, rise: 40 });
+  }
+  function pvpPoll() {
+    const m = G.pvpMatch; if (!m || m.polling) return;
+    m.polling = true;
+    const myId = String(G.accountId);
+    fbGet(pvpMatchPath(m.id)).then(function (data) {
+      m.polling = false;
+      if (G.pvpMatch !== m) return;
+      if (!data || typeof data !== 'object') {
+        if (!m.result) finishPvpMatch(true, '상대가 나갔습니다 — 승리!', null);
+        return;
+      }
+      const st = data.state && data.state[m.oppId];
+      if (st) {
+        m.lastOppTs = Date.now(); m.oppState = st;
+        const e = G.enemies[0];
+        if (e && e.def && e.def.pvpRemote) {
+          const nx = Number(st.x), ny = Number(st.y);
+          if (isFinite(nx)) e.rx = nx; if (isFinite(ny)) e.ry = ny;
+          e.dir = st.dir >= 0 ? 1 : -1;
+          e.remoteFacing = Number(st.facing) || 0;
+          const prevAtk = e.remoteAtk || 0; e.remoteAtk = Number(st.atk) || 0;
+          if (prevAtk === 0 && e.remoteAtk > 0) addEffect({ kind: 'slash', x: e.x, y: e.y - 26, dir: e.remoteFacing, radius: 120, arc: 1.2, color: (e.def.chibi && e.def.chibi.color) || '#ffd0e8', dur: 0.2 });
+          e.remoteMoving = !!st.moving;
+          e.hp = Math.max(0, Number(st.hp) || 0); e.maxHp = Math.max(1, Number(st.hpMax) || e.maxHp);
+          if (st.skill && Number(st.skill.ts) > (m.oppSkillSeen || 0)) { m.oppSkillSeen = Number(st.skill.ts); castRemoteSkillFx(st.skill, e); }
+        }
+      }
+      const dmgAll = data.dmg && data.dmg[myId];
+      if (dmgAll && typeof dmgAll === 'object' && !m.result) {
+        Object.keys(dmgAll).forEach(function (k) {
+          if (m.seenDmg[k]) return; m.seenDmg[k] = 1;
+          const ev = dmgAll[k]; if (!ev) return;
+          m.incoming.push({ dmg: Math.max(1, Number(ev.dmg) || 1), crit: !!ev.crit, at: G.time + m.incoming.length * 0.04 });
+        });
+      }
+      if (!m.result && data.result && data.result.winner) {
+        const win = String(data.result.winner) === myId;
+        finishPvpMatch(win, win ? '상대를 쓰러뜨렸습니다!' : '상대에게 패배했습니다…', data.result);
+        return;
+      }
+      if (!m.result && data.status === 'done' && data.winner) {
+        const win = String(data.winner) === myId;
+        finishPvpMatch(win, win ? '상대를 쓰러뜨렸습니다!' : '상대에게 패배했습니다…', data);
+        return;
+      }
+      if (!m.result && Date.now() - m.lastOppTs > 9000 && Date.now() - m.startedAt > 5000) {
+        finishPvpMatch(true, '상대와의 연결이 끊겨 승리!', null);
+      }
+    }, function () { m.polling = false; });
+  }
+  function updatePvpMatch(dt) {
+    const m = G.pvpMatch; if (!m) return;
+    const e = G.enemies[0];
+    if (e && e.def && e.def.pvpRemote) {
+      const k = Math.min(1, dt * 14);
+      const tx = e.rx === undefined ? e.x : e.rx, ty = e.ry === undefined ? e.y : e.ry;
+      const dx = tx - e.x, dy = ty - e.y;
+      if (Math.abs(dx) > 280 || Math.abs(dy) > 280) { e.x = tx; e.y = ty; }
+      else { e.x += dx * k; e.y += dy * k; }
+      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      e.animT = (e.animT || 0) + dt;
+      e.state = 'chase';
+    }
+    if (!m.result) {
+      for (let i = m.incoming.length - 1; i >= 0; i--) {
+        const ev = m.incoming[i];
+        if (ev.at <= G.time) {
+          m.incoming.splice(i, 1);
+          if (!m.result && !G.dead) {
+            damagePlayer(ev.dmg, { shake: ev.crit ? 13 : 7, big: true });
+            if (G.acc.hp <= 0 && !m.result) { finishPvpMatch(false, '상대에게 패배했습니다…', null); return; }
+          }
+        }
+      }
+    }
+    if (m.result) return;
+    pvpSendState(false);
+    const now = Date.now();
+    if (now - m.lastPoll >= (CFG.PVP_POLL_MS || 140)) { m.lastPoll = now; pvpPoll(); }
+  }
+  function finishPvpMatch(win, msg, result) {
+    const m = G.pvpMatch; if (!m || m.result) return;
+    m.result = win ? 'win' : 'lose'; m.doneAt = Date.now();
+    const myId = String(G.accountId);
+    if (!result && onlineConnected()) {
+      fbPut(pvpMatchBase(m.id) + '/result.json', { winner: win ? myId : m.oppId, loser: win ? m.oppId : myId, endedAt: Date.now(), reason: msg });
+    }
+    const e = G.enemies[0];
+    if (win && e) { e.hp = 0; e.deadT = 0.6; e.state = 'dead'; }
+    let reward;
+    if (win) reward = pvpRewardWin(m.opp, msg); else reward = pvpRewardLose(m.opp);
+    G.pvpLastResult = { win: win, msg: msg, opp: m.opp ? m.opp.name : '', at: Date.now(), before: reward.before, after: reward.after, gain: reward.gain };
+    const rt = $('prTitle'), rs = $('prSub');
+    if (rt) { rt.textContent = win ? '🏆 승리!' : '💀 패배…'; rt.classList.toggle('lose', !win); }
+    if (rs) {
+      let s = msg + '<br>vs <b>' + esc(m.opp ? m.opp.name : '상대') + '</b> · 랭크 ' + reward.before + ' → <b>' + reward.after + '</b>';
+      if (win) s += '<br>🪙 +' + fmtNum(reward.gold) + ' G · ⚡ EXP +' + fmtNum(reward.exp);
+      rs.innerHTML = s;
+    }
+    const pr = $('pvpResult'); if (pr) pr.classList.remove('hidden');
+    G.pvpResultOpen = true;
+    const ex = $('pvpExitBtn'); if (ex) ex.classList.remove('hidden');
+    if (win) { flash(0.4); shake(14); burst(G.player.x, G.player.y - 40, '#ffd24a', 36, 420, 9, true); }
+    G.dead = false; G.deadTimer = 0; $('deathFx').classList.add('hidden');
+    syncPvpProfile(true);
+  }
+  function cleanupPvpOnLeave() {
+    const m = G.pvpMatch;
+    if (m) {
+      const myId = String(G.accountId);
+      if (onlineConnected()) {
+        if (!m.result) fbPut(pvpMatchBase(m.id) + '/result.json', { winner: m.oppId, loser: myId, endedAt: Date.now(), reason: '상대가 나갔습니다' });
+        fbDelete(pvpMatchBase(m.id) + '/state/' + pvpEnc(myId) + '.json');
+        fbDelete(pvpPointerPath(myId));
+        if (m.role === 'host') {
+          const mid = m.id, opp = m.oppId;
+          setTimeout(function () { fbDelete(pvpMatchPath(mid)); fbDelete(pvpPointerPath(opp)); }, 1600);
+        }
+      }
+      G.pvpMatch = null; G.pvpState = 'idle'; G.enemies = [];
+    }
+    const pr = $('pvpResult'); if (pr) pr.classList.add('hidden');
+    const ex = $('pvpExitBtn'); if (ex) ex.classList.add('hidden');
+    G.pvpResultOpen = false;
+    G.dead = false; G.deadTimer = 0; $('deathFx').classList.add('hidden');
+  }
+  function leavePvpToSafe() {
+    stopPvpQueue(false);
+    cleanupPvpOnLeave();
+    computeHero();
+    if (G.acc) { G.acc.hp = G.H.hpMax; G.acc.mp = G.H.mpMax; }
+    loadZone('safe', 'pvp');
+    G.player.x = safeReturnPos('pvp').x; G.player.y = safeReturnPos('pvp').y;
+    $('bossBar').classList.add('hidden');
+    flash(0.6); SFX.portal();
+    toast('🏯 <b>김해 수련광장</b>으로 돌아왔습니다. PVP 전적이 저장되었습니다!', 'good', 2400);
+    saveAcc();
   }
   function pvpRankList() {
     const pv = pvpData();
-    const legends = [
-      { name: '챌린저 · 김수로', rating: 2480 }, { name: '구산중의 전설', rating: 2320 }, { name: '봉황대의 주인', rating: 2140 },
-      { name: '가야의 왕관', rating: 1980 }, { name: '야간 자습 반장', rating: 1820 }, { name: '들판의 지배자', rating: 1660 },
-    ];
-    const me = { name: '나 · ' + G.acc.name, rating: pv.rating, me: true };
-    // v6: Firebase /pvp 에서 내려받은 실제 온라인 플레이어 랭킹 (같은 계정 제외)
+    const me = { name: '나 · ' + G.acc.name, rating: pv.rating, me: true, jobId: G.acc.nodeId, level: G.acc.level };
+    // v8: 실제 Firebase 플레이어만 (AI·가짜 전설 없음)
     const players = (G.pvpRemote || []).filter(function (p) { return p && String(p.id) !== String(G.accountId); }).map(function (p) {
       return { name: p.name, rating: p.rating, real: true, jobId: p.jobId, level: p.level, id: p.id };
     });
-    const all = legends.concat(players, [me]).sort(function (a, b) { return b.rating - a.rating; });
+    const all = players.concat([me]).sort(function (a, b) { return b.rating - a.rating; });
     const top = all.slice(0, 15);
     if (!top.some(function (x) { return x.me; })) top.push(me);
     return top;
   }
 
+  /* =====================================================================
+     v8: 지오메트릭스 (Geometry Dash-style) 대기 미니게임
+     ===================================================================== */
+  const GeoGame = (function () {
+    let cv = null, g = null, raf = 0, running = false, last = 0;
+    const S = { t: 0, y: 0, vy: 0, jumps: 0, onGround: true, canDouble: true, speed: 420, dist: 0, score: 0, best: 0, obs: [], nextObs: 560, trail: [], dead: false, deadT: 0, sparks: [], attempts: 0, W: 720, H: 360 };
+    const GRAV = 2600, JUMP = -860, GROUND = 0.82;
+    try { S.best = Number(localStorage.getItem('reboot_gimhae_geo_best') || 0) || 0; } catch (e) { }
+    function reset() {
+      S.t = 0; S.y = 0; S.vy = 0; S.onGround = true; S.canDouble = true; S.speed = 420; S.dist = 0; S.score = 0; S.obs = []; S.nextObs = 560; S.trail = []; S.sparks = []; S.dead = false; S.deadT = 0; S.attempts++;
+    }
+    function jump() {
+      if (!running) return;
+      if (S.dead) { if (S.deadT > 0.35) reset(); return; }
+      if (S.onGround) { S.vy = JUMP; S.onGround = false; S.jumps++; S.sparks.push({ x: 120, y: 0, life: 0.3, t: 0 }); }
+      else if (S.canDouble) { S.vy = JUMP * 0.86; S.canDouble = false; S.jumps++; S.sparks.push({ x: 120, y: 0, life: 0.25, t: 0 }); }
+    }
+    function start() {
+      cv = $('geoCanvas'); if (!cv) return;
+      g = cv.getContext('2d'); S.W = cv.width; S.H = cv.height;
+      running = true; reset(); last = performance.now(); updateHud();
+      if (!cv.__geoBound) {
+        cv.__geoBound = true;
+        cv.addEventListener('pointerdown', function (e) { e.preventDefault(); jump(); });
+      }
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
+    }
+    function stop() { running = false; cancelAnimationFrame(raf); }
+    function updateHud() {
+      const sc = $('geoScore'); if (sc) setText(sc, String(Math.floor(S.score)));
+      const bs = $('geoBest'); if (bs) setText(bs, '최고 ' + Math.floor(S.best));
+    }
+    function spawnObs() {
+      const r = Math.random();
+      const kind = r < 0.5 ? 'spike' : r < 0.82 ? 'block' : 'double';
+      const w = kind === 'block' ? 50 : kind === 'double' ? 78 : 40, h = kind === 'block' ? 66 : kind === 'double' ? 46 : 46;
+      S.obs.push({ x: S.W + 40, kind: kind, w: w, h: h, passed: false });
+    }
+    function loop(now) {
+      if (!running) return;
+      const dt = Math.min(0.04, Math.max(0.001, (now - last) / 1000)); last = now;
+      step(dt); draw();
+      raf = requestAnimationFrame(loop);
+    }
+    function step(dt) {
+      S.t += dt;
+      if (S.dead) { S.deadT += dt; if (S.deadT > 1.2) reset(); updateHud(); return; }
+      S.speed = Math.min(760, 420 + S.t * 14);
+      const dx = S.speed * dt; S.dist += dx; S.score += dx * 0.02;
+      S.vy += GRAV * dt; S.y += S.vy * dt;
+      if (S.y >= 0) { S.y = 0; S.vy = 0; if (!S.onGround) { S.onGround = true; S.canDouble = true; } }
+      else S.onGround = false;
+      S.trail.push({ x: 120, y: S.y, life: 0.35 });
+      if (S.trail.length > 30) S.trail.shift();
+      for (let i = S.trail.length - 1; i >= 0; i--) { const tr = S.trail[i]; tr.life -= dt; tr.x -= dx; if (tr.life <= 0) S.trail.splice(i, 1); }
+      for (let i = S.sparks.length - 1; i >= 0; i--) { const sp = S.sparks[i]; sp.t += dt; sp.x -= dx; if (sp.t >= sp.life) S.sparks.splice(i, 1); }
+      S.nextObs -= dx;
+      if (S.nextObs <= 0) {
+        spawnObs();
+        S.nextObs = Math.max(230, rand(330, 560) * (420 / S.speed) + 120);
+        if (Math.random() < 0.26) S.obs.push({ x: S.W + 40 + rand(190, 250), kind: 'spike', w: 40, h: 46, passed: false });
+      }
+      for (let i = S.obs.length - 1; i >= 0; i--) {
+        const o = S.obs[i]; o.x -= dx;
+        if (!o.passed && o.x + o.w < 120 - 20) { o.passed = true; S.sparks.push({ x: 120, y: 0, life: 0.45, t: 0 }); }
+        const top = -o.h;
+        if (120 + 19 > o.x && 120 - 19 < o.x + o.w) {
+          if (S.y > top + 6) { S.dead = true; S.deadT = 0; S.vy = -320; break; }
+        }
+        if (o.x < -140) S.obs.splice(i, 1);
+      }
+      if (S.score > S.best) { S.best = S.score; try { localStorage.setItem('reboot_gimhae_geo_best', String(Math.floor(S.best))); } catch (e) { } }
+      updateHud();
+    }
+    function draw() {
+      if (!g || !cv) return;
+      const W = S.W, H = S.H, gy = Math.round(H * GROUND);
+      g.clearRect(0, 0, W, H);
+      const bg = g.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#140c3a'); bg.addColorStop(0.55, '#2a1660'); bg.addColorStop(1, '#0a0620');
+      g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      const off = (S.dist * 0.9) % 80;
+      g.strokeStyle = 'rgba(120,200,255,0.16)'; g.lineWidth = 2;
+      for (let x = -off; x < W + 80; x += 80) { g.beginPath(); g.moveTo(x, gy); g.lineTo(x - 130, H); g.stroke(); }
+      for (let i = 1; i <= 4; i++) { const y = gy + (H - gy) * (i / 4); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+      const pulse = 0.5 + 0.5 * Math.sin(S.t * 6.2);
+      g.fillStyle = 'rgba(255,120,200,' + (0.25 + pulse * 0.22) + ')'; g.fillRect(0, gy - 4, W, 6);
+      g.fillStyle = '#0b0724'; g.fillRect(0, gy + 2, W, H - gy);
+      g.strokeStyle = 'rgba(255,210,90,0.38)'; g.lineWidth = 3;
+      for (let x = -(S.dist % 160); x < W + 160; x += 160) { g.beginPath(); g.moveTo(x, gy + 14); g.lineTo(x + 44, gy + 14); g.stroke(); }
+      for (let i = 0; i < S.obs.length; i++) {
+        const o = S.obs[i];
+        g.save();
+        const grad = g.createLinearGradient(0, gy - o.h, 0, gy);
+        grad.addColorStop(0, '#ff7ad0'); grad.addColorStop(1, '#7a1a8a');
+        g.fillStyle = grad; g.strokeStyle = '#fff'; g.lineWidth = 3;
+        if (o.kind === 'spike') { g.beginPath(); g.moveTo(o.x, gy); g.lineTo(o.x + o.w / 2, gy - o.h); g.lineTo(o.x + o.w, gy); g.closePath(); g.fill(); g.stroke(); }
+        else if (o.kind === 'double') {
+          for (let k = 0; k < 2; k++) { const bx = o.x + k * 39; g.beginPath(); g.moveTo(bx, gy); g.lineTo(bx + 19.5, gy - o.h); g.lineTo(bx + 39, gy); g.closePath(); g.fill(); g.stroke(); }
+        } else { g.fillRect(o.x, gy - o.h, o.w, o.h); g.strokeRect(o.x, gy - o.h, o.w, o.h); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(o.x + 6, gy - o.h + 6, o.w - 12, 6); }
+        g.restore();
+      }
+      for (let i = 0; i < S.trail.length; i++) { const tr = S.trail[i]; g.save(); g.globalAlpha = (tr.life / 0.35) * 0.38; g.fillStyle = '#7fe8ff'; g.fillRect(tr.x - 14, gy + tr.y - 40, 28, 28); g.restore(); }
+      const py = gy + S.y - 44;
+      g.save(); g.translate(120, py + 20);
+      g.rotate(S.dead ? S.deadT * 9 : (S.onGround ? 0 : S.t * 7));
+      const pg = g.createLinearGradient(-20, -20, 20, 20); pg.addColorStop(0, '#9ff3ff'); pg.addColorStop(1, '#3f8bff');
+      g.fillStyle = pg; g.strokeStyle = '#fff'; g.lineWidth = 3;
+      g.fillRect(-20, -20, 40, 40); g.strokeRect(-20, -20, 40, 40);
+      g.fillStyle = 'rgba(255,255,255,.78)'; g.fillRect(-11, -11, 9, 9);
+      g.restore();
+      for (let i = 0; i < S.sparks.length; i++) {
+        const s = S.sparks[i]; g.save(); g.globalAlpha = Math.max(0, 1 - s.t / s.life);
+        g.fillStyle = '#ffe066'; g.font = '900 22px sans-serif'; g.textAlign = 'center'; g.fillText('✦', s.x, gy - 54 - s.t * 50);
+        g.restore();
+      }
+      if (S.dead) {
+        g.fillStyle = 'rgba(255,60,90,' + Math.max(0, 0.42 - S.deadT * 0.35) + ')'; g.fillRect(0, 0, W, H);
+        g.fillStyle = '#fff'; g.font = '900 40px sans-serif'; g.textAlign = 'center'; g.fillText('GAME OVER', W / 2, H / 2 - 26);
+        g.fillStyle = '#ffe066'; g.font = '800 20px sans-serif'; g.fillText('탭 / Space 로 다시 도전!', W / 2, H / 2 + 10);
+      }
+    }
+    return { start: start, stop: stop, jump: jump, reset: reset, get running() { return running; }, get state() { return { running: running, score: Math.floor(S.score), best: Math.floor(S.best), jumps: S.jumps, dead: S.dead, attempts: S.attempts, speed: S.speed }; } };
+  })();
+
   /* ----------------------------------------------------------- quests */
+  function questAvailable() {
+    const acc = G.acc; const done = acc.quest.doneIds || [];
+    const out = []; const order = QUEST_ORDER;
+    for (let i = 0; i < order.length; i++) {
+      const id = order[i]; const q = QUEST_BY_ID[id]; if (!q) continue;
+      if (id === acc.quest.activeId) continue;
+      if (q.repeat) { if (done.length > 0 || acc.quest.activeId) out.push(q); }
+      else {
+        if (done.indexOf(id) >= 0) continue;
+        if (i === 0) out.push(q);
+        else if (done.indexOf(order[i - 1]) >= 0) out.push(q);
+      }
+    }
+    return out;
+  }
+  function acceptQuest(id) {
+    const acc = G.acc; const q = QUEST_BY_ID[id]; if (!q) return false;
+    acc.quest.activeId = id; acc.quest.prog = 0;
+    toast('📜 퀘스트 수락: <b>' + q.title + '</b><br>' + q.desc, 'gold', 2800);
+    SFX.buy(); saveAcc(); return true;
+  }
+  function cancelQuest() {
+    const acc = G.acc; const q = QUEST_BY_ID[acc.quest.activeId]; if (!q) return false;
+    acc.quest.activeId = null; acc.quest.prog = 0;
+    toast('❌ <b>' + q.title + '</b> 퀘스트를 취소했습니다. 왼쪽 HUD의 <b>🔄 퀘스트 다시받기</b>로 다시 받을 수 있어요!', 'bad', 2800);
+    SFX.click(); saveAcc(); return true;
+  }
+  function acceptBestQuest() {
+    const acc = G.acc; const cur = QUEST_BY_ID[acc.quest.activeId];
+    if (cur && cur.repeat && acc.quest.prog >= cur.goal) { claimQuest(); return true; }
+    const avail = questAvailable();
+    if (!avail.length) { toast('받을 수 있는 퀘스트가 없습니다.', 'bad', 1600); SFX.deny(); return false; }
+    const story = avail.find(function (x) { return !x.repeat; });
+    const repeat = avail.find(function (x) { return x.repeat; });
+    return acceptQuest((story || repeat || avail[0]).id);
+  }
   function questAdd(type, amount) {
     const acc = G.acc; const q = QUEST_BY_ID[acc.quest.activeId];
     if (!q || q.type !== type) return;
     const before = acc.quest.prog; acc.quest.prog = Math.min(q.goal, before + amount);
-    if (before < q.goal && acc.quest.prog >= q.goal) { toast('📜 퀘스트 완료! <b>' + q.title + '</b> — 수련장 안내원에게 보고하세요!', 'gold', 3000); SFX.buy(); saveAcc(); }
+    if (before < q.goal && acc.quest.prog >= q.goal) { toast('📜 퀘스트 완료! <b>' + q.title + '</b> — 수련장 안내원에게 보고하거나 HUD의 다시받기 버튼을 누르세요!', 'gold', 3000); SFX.buy(); saveAcc(); }
   }
   function claimQuest() {
     const acc = G.acc; const q = QUEST_BY_ID[acc.quest.activeId];
@@ -1381,6 +1852,7 @@
     p.attackCd = interval; p.comboTimer = 1.15;
     p.attackDur = Math.min(0.28, interval * 0.92); p.attackAnim = p.attackDur;
     G.lastAttackT = Date.now();
+    if (G.pvpMatch) pvpSendState(true);
     const tgt = nearestTarget(p.x, p.y, 260, false);
     const dir = aimDirection(tgt);
     p.facing = dir; p.dir = Math.cos(dir) >= 0 ? 1 : -1;
@@ -1406,6 +1878,7 @@
     p.dashT = 0.17; p.dashVx = Math.cos(ang) * 860; p.dashVy = Math.sin(ang) * 860; p.dashCd = 1.25;
     p.invulnT = Math.max(p.invulnT, 0.34); p.dir = Math.cos(ang) >= 0 ? 1 : -1;
     G.lastSkill = { k: 'dash', n: '구르기', t: Date.now() }; G.lastAttackT = Date.now();
+    if (G.pvpMatch) pvpSendState(true);
     SFX.dash();
     addEffect({ kind: 'dash', x1: p.x, y1: p.y, x2: p.x + Math.cos(ang) * 150, y2: p.y + Math.sin(ang) * 150, color: '#bfe8ff', dur: 0.32 });
     burst(p.x, p.y - 18, '#d6f0ff', 8, 140, 6);
@@ -1453,6 +1926,7 @@
     const dir = aimDirection(tgt);
     p.facing = dir; p.dir = Math.cos(dir) >= 0 ? 1 : -1;
     executeSkill(sk, dir, tgt); tutorialEvent('skill', 1); saveAcc();
+    if (G.pvpMatch) notifyPvpSkill(sk, dir);
     G.lastSkill = { k: slot, n: sk.name, t: Date.now() }; G.lastAttackT = Date.now();
   }
   function executeSkill(sk, dir, primary) {
@@ -1566,11 +2040,140 @@
       G.pending.push({ at: now + 0.08, fn: function () { targets.forEach(function (tg) { const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: dir, fxColor: sk.color }, sk); }); shake(8); } });
       p.dashT = 0.15; p.dashVx = (ex - ox) / 0.15; p.dashVy = (ey - p.y) / 0.15; p.invulnT = Math.max(p.invulnT, 0.25);
       burst(ox, p.y - 20, sk.color, 10, 200, 7);
+    } else if (t === 'ruyiSlam') {
+      /* 제천대성: 여의봉이 하늘 끝까지 뻗었다가 지면을 내려찍는 신축 강타 */
+      let tx, ty;
+      if (primary) { const tp = targetPoint(primary.t, primary.k); tx = tp.x; ty = tp.y + 26; }
+      else { tx = ox + Math.cos(dir) * Math.min(sk.range || 320, 320); ty = p.y + Math.sin(dir) * Math.min(sk.range || 320, 320) * 0.72; }
+      tx = clamp(tx, 90, G.zone.w - 90); ty = clamp(ty, 100, G.zone.h - 60);
+      const dlyS = sk.delay || 0.24;
+      addEffect({ kind: 'ruyiSlam', x: tx, y: ty, radius: sk.radius, color: sk.color, dur: 0.66 });
+      addEffect({ kind: 'telegraphCircle', x: tx, y: ty, radius: sk.radius, dur: dlyS, color: sk.color, t: 0 });
+      G.pending.push({ at: now + dlyS, fn: function () {
+        const targets = targetsInCircle(tx, ty, sk.radius);
+        targets.forEach(function (tg) { const tp2 = targetPoint(tg.t, tg.k); const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(tp2.y - (p.y - 26), tp2.x - p.x), fxColor: sk.color }, sk); });
+        if (fxOn) addDecal({ kind: 'scorch', x: tx, y: ty, radius: sk.radius * 0.85, color: '#ff5c2a', dur: 5.5 });
+        burst(tx, ty - 10, sk.color, 26, 380, 9, true); burst(tx, ty - 10, '#ff5c2a', 16, 260, 8, false);
+        addEffect({ kind: 'impact', x: tx, y: ty - 20, dur: 0.34, color: sk.color });
+        shake(16); SFX.boom();
+      } });
+    } else if (t === 'clones') {
+      /* 제천대성: 분신들이 사방에서 동시에 여의봉을 내리치는 분신술 */
+      let cx, cy;
+      if (primary) { const tp = targetPoint(primary.t, primary.k); cx = tp.x; cy = tp.y + 20; }
+      else { cx = ox + Math.cos(dir) * 170; cy = p.y + Math.sin(dir) * 110; }
+      cx = clamp(cx, 110, G.zone.w - 110); cy = clamp(cy, 120, G.zone.h - 80);
+      const hitsN = Math.max(2, sk.hits || 5);
+      for (let i = 0; i < hitsN; i++) {
+        const ang = dir + (i / hitsN) * Math.PI * 2 + 0.35;
+        const sx = clamp(cx + Math.cos(ang) * (sk.radius * 0.6), 80, G.zone.w - 80), sy = clamp(cy + Math.sin(ang) * (sk.radius * 0.42), 90, G.zone.h - 60);
+        const dlyC = 0.04 + i * 0.085;
+        G.pending.push({ at: now + dlyC, fn: function () {
+          addEffect({ kind: 'cloneStrike', x: sx, y: sy, tx: cx + Math.cos(ang + Math.PI) * 24, ty: cy + Math.sin(ang + Math.PI) * 14, color: sk.color, dur: 0.38 });
+          addEffect({ kind: 'slash', x: cx, y: cy - 20, dir: ang + Math.PI, radius: sk.radius * 0.52, arc: 1.7, color: i % 2 ? '#fff6c2' : sk.color, dur: 0.26 });
+          const targets = targetsInCircle(cx, cy - 20, sk.radius);
+          targets.forEach(function (tg) { const tp = targetPoint(tg.t, tg.k); const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(tp.y - cy, tp.x - cx), fxColor: sk.color }, sk); });
+          if (i % 2 === 0) shake(5);
+          burst(cx, cy - 20, sk.color, 8, 220, 6, true);
+        } });
+      }
+    } else if (t === 'fireTornado') {
+      /* 제천대성: 근두운 화염 회오리 — 3연속 회전 타격 */
+      addEffect({ kind: 'fireTornado', x: p.x, y: p.y, radius: sk.radius, color: sk.color, dur: 0.9 });
+      if (fxOn) addDecal({ kind: 'scorch', x: p.x, y: p.y, radius: sk.radius * 0.6, color: '#ff5c2a', dur: 4.2 });
+      for (let i = 0; i < 3; i++) {
+        G.pending.push({ at: now + 0.12 + i * 0.22, fn: function () {
+          const targets = targetsInCircle(p.x, p.y - 10, sk.radius * (0.78 + i * 0.11));
+          targets.forEach(function (tg) { const tp = targetPoint(tg.t, tg.k); const r = rollDamage(sk.mult / 3, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(tp.y - (p.y - 26), tp.x - p.x), fxColor: sk.color }, sk); });
+          if (i === 1) { shake(8); burst(p.x, p.y - 20, sk.color, 16, 300, 8, true); }
+        } });
+      }
+    } else if (t === 'fireBurst') {
+      /* 제천대성: 화안금정 폭발 — 금빛 화안이 모였다가 대폭발 */
+      let tx, ty;
+      if (primary) { const tp = targetPoint(primary.t, primary.k); tx = tp.x; ty = tp.y + 26; }
+      else { tx = ox + Math.cos(dir) * Math.min(sk.range || 300, 330); ty = p.y + Math.sin(dir) * Math.min(sk.range || 300, 330) * 0.75; }
+      tx = clamp(tx, 90, G.zone.w - 90); ty = clamp(ty, 110, G.zone.h - 60);
+      addEffect({ kind: 'fireBurst', x: tx, y: ty, radius: sk.radius, color: sk.color, dur: 0.78 });
+      G.pending.push({ at: now + 0.27, fn: function () {
+        const targets = targetsInCircle(tx, ty, sk.radius);
+        targets.forEach(function (tg) { const tp = targetPoint(tg.t, tg.k); const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(tp.y - ty, tp.x - tx), fxColor: sk.color }, sk); });
+        if (fxOn) addDecal({ kind: 'scorch', x: tx, y: ty, radius: sk.radius * 0.9, color: '#ff5c2a', dur: 7 });
+        addEffect({ kind: 'ringShock', x: tx, y: ty, r: 30, maxR: sk.radius * 1.25, color: '#ffd24a', width: 46, dur: 0.5, t: 0 });
+        burst(tx, ty - 10, '#ff7a2a', 30, 440, 10, true); burst(tx, ty - 10, '#ffe066', 20, 300, 8, false);
+        shake(18); flash(0.18); SFX.boom();
+      } });
+    } else if (t === 'heavenBolts') {
+      /* 옥황상제: 하늘에서 내리꽂히는 다중 천벌 벼락 */
+      let cx, cy;
+      if (primary) { const tp = targetPoint(primary.t, primary.k); cx = tp.x; cy = tp.y + 26; }
+      else { cx = ox + Math.cos(dir) * 270; cy = p.y + Math.sin(dir) * 200; }
+      cx = clamp(cx, 90, G.zone.w - 90); cy = clamp(cy, 110, G.zone.h - 60);
+      const n = Math.max(1, sk.count || 4);
+      const others = []; forEachTarget(function (t2, k2) { if (primary && t2 === primary.t) return; const tp = targetPoint(t2, k2); if (Math.hypot(tp.x - cx, tp.y - cy) < (sk.range || 480)) others.push(tp); });
+      const spots = [{ x: cx, y: cy }];
+      for (let i = 1; i < n; i++) {
+        if (others.length && i - 1 < others.length && Math.random() < 0.75) spots.push({ x: others[i - 1].x, y: others[i - 1].y + 24 });
+        else { const a = (i / n) * Math.PI * 2 + rand(-0.2, 0.2), rd = rand(95, 195); spots.push({ x: clamp(cx + Math.cos(a) * rd, 90, G.zone.w - 90), y: clamp(cy + Math.sin(a) * rd * 0.72, 110, G.zone.h - 60) }); }
+      }
+      spots.forEach(function (sp2, i) {
+        const dlyB = 0.18 + i * 0.08;
+        addEffect({ kind: 'telegraphCircle', x: sp2.x, y: sp2.y, radius: sk.radius, dur: dlyB, color: sk.color, t: 0 });
+        G.pending.push({ at: now + dlyB, fn: function () {
+          addEffect({ kind: 'heavenBolt', x: sp2.x, y: sp2.y, radius: sk.radius, color: sk.color, dur: 0.44 });
+          const targets = targetsInCircle(sp2.x, sp2.y, sk.radius);
+          targets.forEach(function (tg) { const tp = targetPoint(tg.t, tg.k); const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(tp.y - sp2.y, tp.x - sp2.x), fxColor: sk.color }, sk); });
+          burst(sp2.x, sp2.y - 10, sk.color, 10, 260, 7, true);
+          shake(7); SFX.boom();
+        } });
+      });
+    } else if (t === 'jadeSeal') {
+      /* 옥황상제: 거대 옥새 + 천명 마법진 소환 폭발 */
+      let tx, ty;
+      if (primary) { const tp = targetPoint(primary.t, primary.k); tx = tp.x; ty = tp.y + 26; }
+      else { tx = ox + Math.cos(dir) * 200; ty = p.y + Math.sin(dir) * 150; }
+      tx = clamp(tx, 100, G.zone.w - 100); ty = clamp(ty, 130, G.zone.h - 60);
+      addEffect({ kind: 'jadeSeal', x: tx, y: ty, radius: sk.radius, color: sk.color, dur: 0.9 });
+      G.pending.push({ at: now + 0.42, fn: function () {
+        const targets = targetsInCircle(tx, ty, sk.radius);
+        targets.forEach(function (tg) { const tp = targetPoint(tg.t, tg.k); const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(tp.y - ty, tp.x - tx), fxColor: sk.color }, sk); });
+        if (fxOn) addDecal({ kind: 'rune', x: tx, y: ty, radius: sk.radius * 0.78, color: sk.color, dur: 6 });
+        addEffect({ kind: 'ringShock', x: tx, y: ty, r: 30, maxR: sk.radius * 1.3, color: sk.color, width: 48, dur: 0.55, t: 0 });
+        burst(tx, ty - 20, '#9ff6ff', 30, 420, 9, true); burst(tx, ty - 20, '#ffffff', 16, 280, 7, false);
+        shake(16); SFX.boom();
+      } });
+    } else if (t === 'starRay') {
+      /* 옥황상제: 성좌 정렬 + 천상 광선 다중 심판 */
+      let cx, cy;
+      if (primary) { const tp = targetPoint(primary.t, primary.k); cx = tp.x; cy = tp.y + 26; }
+      else { cx = ox + Math.cos(dir) * 290; cy = p.y + Math.sin(dir) * 220; }
+      cx = clamp(cx, 100, G.zone.w - 100); cy = clamp(cy, 140, G.zone.h - 60);
+      const n = Math.max(1, sk.count || 3);
+      const others = []; forEachTarget(function (t2, k2) { if (primary && t2 === primary.t) return; const tp = targetPoint(t2, k2); if (Math.hypot(tp.x - cx, tp.y - cy) < (sk.range || 520)) others.push(tp); });
+      const spots = [{ x: cx, y: cy }];
+      for (let i = 1; i < n; i++) {
+        if (others.length && i - 1 < others.length && Math.random() < 0.7) spots.push({ x: others[i - 1].x, y: others[i - 1].y + 24 });
+        else { const a = (i / n) * Math.PI * 2 + rand(-0.15, 0.15), rd = rand(125, 245); spots.push({ x: clamp(cx + Math.cos(a) * rd, 100, G.zone.w - 100), y: clamp(cy + Math.sin(a) * rd * 0.7, 140, G.zone.h - 60) }); }
+      }
+      if (fxOn && spots.length > 1) addEffect({ kind: 'constellation', points: spots, color: sk.color, dur: 0.75 });
+      spots.forEach(function (sp2, i) {
+        const dlyR = 0.22 + i * 0.07;
+        addEffect({ kind: 'telegraphCircle', x: sp2.x, y: sp2.y, radius: sk.radius, dur: dlyR, color: sk.color, t: 0 });
+        G.pending.push({ at: now + dlyR, fn: function () {
+          addEffect({ kind: 'starRay', x: sp2.x, y: sp2.y, radius: sk.radius, color: sk.color, dur: 0.56 });
+          const targets = targetsInCircle(sp2.x, sp2.y, sk.radius);
+          targets.forEach(function (tg) { const tp = targetPoint(tg.t, tg.k); const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(tp.y - sp2.y, tp.x - sp2.x), fxColor: sk.color }, sk); });
+          burst(sp2.x, sp2.y - 20, '#ffffff', 12, 280, 7, true);
+          shake(8);
+        } });
+      });
     }
     if (sk.healPct) healPlayer(sk.healPct);
     if (sk.shieldPct) addShield(sk.shieldPct, sk.buffDur || 6);
     if (sk.atkBuff) { G.buffs.atk = { v: Math.max(G.buffs.atk.v, sk.atkBuff), until: Math.max(G.buffs.atk.until, now + (sk.buffDur || 8)) }; toast('🔥 공격력 폭주 +' + Math.round(sk.atkBuff * 100) + '%!', 'gold', 1800); }
-    SFX.skill(t);
+    const _H = G.H || {};
+    const _wk = (_H.node && _H.node.weapon && _H.node.weapon.kind) || 'sword';
+    SFX.skill(t, _wk, (_H.node && _H.node.special) || (G.acc && G.acc.nodeId));
   }
   function updateShots(dt) {
     for (let i = G.shots.length - 1; i >= 0; i--) {
@@ -1611,7 +2214,8 @@
   }
   function playerDie() {
     const acc = G.acc; const p = G.player;
-    if (G.zoneKind === 'pvp') pvpDefeat();
+    if (G.zoneKind === 'pvp' && G.pvpMatch) { finishPvpMatch(false, '상대에게 패배했습니다…'); }
+    else if (G.zoneKind === 'pvp') pvpDefeat();
     G.dead = true; G.deadTimer = 1.7; acc.stats.deaths++;
     $('deathFx').classList.remove('hidden');
     const sub = document.querySelector('.death-sub'); if (sub) sub.textContent = G.zoneKind === 'pvp' ? '아레나에서 다시 일어난다' : (G.zoneKind === 'final' ? '수련광장에서 다시 일어난다 (최종 결전지는 다시 도전!)' : '김해 수련광장에서 다시 일어난다');
@@ -1623,7 +2227,7 @@
     acc.hp = G.H.hpMax; acc.mp = Math.round(G.H.mpMax * 0.6);
     G.buffs = { atk: { v: 0, until: 0 }, spd: { v: 0, until: 0 } };
     $('deathFx').classList.add('hidden');
-    if (G.zoneKind === 'pvp') { loadZone('pvp'); G.player.x = G.zone.playerSpawn.x; G.player.y = G.zone.playerSpawn.y; flash(0.6); toast('💫 아레나에서 다시 일어났습니다. 다음 챌린지를 기다려요!', 'good', 2400); }
+    if (G.zoneKind === 'pvp') { flash(0.6); leavePvpToSafe(true); }
     else { loadZone('safe'); G.player.x = G.zone.playerSpawn.x; G.player.y = G.zone.playerSpawn.y; flash(0.6); toast('💫 김해 수련광장에서 다시 일어났습니다. HP가 회복되었어요.', 'good', 2600); }
     saveAcc();
   }
@@ -1675,6 +2279,7 @@
       if (e.knockT > 0) { e.knockT -= dt; e.x = clamp(e.x + e.knockVx * dt, 60, zone.w - 60); e.y = clamp(e.y + e.knockVy * dt, 80, zone.h - 60); }
       if (e.stunT > 0) { e.stunT -= dt; if (e.stunT <= 0 && e.state === 'stunned') e.state = 'chase'; else if (e.stunT > 0 && def.tier !== 'boss' && !def.pvp) { if (e.state !== 'windup' && e.state !== 'recover') e.state = 'stunned'; } }
       const dx = p.x - e.x, dy = p.y - e.y; const d = Math.hypot(dx, dy);
+      if (def.pvpRemote) { continue; }
       if (def.pvp) { updateChallenger(e, dt, d, dx, dy); continue; }
       if (def.tier === 'boss') { updateBoss(e, dt, d, dx, dy); continue; }
       if (e.state === 'stunned') continue;
@@ -1754,22 +2359,37 @@
     // generic bosses (fogLord / smithGhost)
     const p = G.player; const atk = monsterAtk(def, e.level);
     const ratio = e.hp / e.maxHp;
-    e.phase = ratio > 0.6 ? 1 : ratio > 0.3 ? 2 : 3;
+    const prevPh = e.phase;
+    e.phase = ratio > 0.6 ? 1 : ratio > 0.35 ? 2 : ratio > 0.15 ? 3 : 4;
+    if (e.phase === 4 && prevPh !== 4) { toast('🔥 <b>' + def.name + ' 격노!</b> — 공격이 더욱 거세진다!!', 'bad', 2400); flash(0.3); shake(16); SFX.boom(); }
     e.facing = dx >= 0 ? 1 : -1;
-    bossMove(e, dt, d, dx, dy);
+    bossMove(e, dt, d, dx, dy, 1 + (e.phase - 1) * 0.06);
     e.bossCd -= dt;
     if (e.bossCd <= 0) {
-      const seq = e.phase === 1 ? ['slam', 'orbs'] : e.phase === 2 ? ['slam', 'charge', 'orbs'] : ['slam', 'orbs', 'charge', 'slam'];
+      const seq = e.phase === 1 ? ['slam', 'orbs'] : e.phase === 2 ? ['slam', 'charge', 'orbs'] : e.phase === 3 ? ['slam', 'orbs', 'charge', 'slam', 'spiral'] : ['spiral', 'slam', 'orbs', 'charge', 'slam', 'ring'];
       const pat = seq[e.patternIdx % seq.length]; e.patternIdx++;
-      e.bossCd = e.phase === 1 ? 2.2 : e.phase === 2 ? 1.65 : 1.25;
+      e.bossCd = e.phase === 1 ? 2.0 : e.phase === 2 ? 1.5 : e.phase === 3 ? 1.15 : 0.95;
       const em = enrageMul(e);
-      if (pat === 'slam') { e.state = 'windup'; e.stateT = 0; e.windupDur = 0.95; spawnTelegraphCircle(p.x, p.y, e.phase === 3 ? 205 : 172, atk * (e.phase === 3 ? 2.3 : 1.95) * em, 0.95, '#ff3b5c'); }
+      if (pat === 'slam') { e.state = 'windup'; e.stateT = 0; e.windupDur = 0.95; spawnTelegraphCircle(p.x, p.y, e.phase >= 3 ? 205 : 172, atk * (e.phase >= 3 ? 2.3 : 1.95) * em, 0.95, '#ff3b5c'); if (e.phase >= 2) spawnTelegraphCircle(clamp(p.x + (p.x - e.x) * 0.35, 120, G.zone.w - 120), clamp(p.y + (p.y - e.y) * 0.35, 150, G.zone.h - 80), 140, atk * 1.5 * em, 1.25, '#ff7a6a'); }
       else if (pat === 'orbs') {
-        const count = e.phase === 1 ? 10 : e.phase === 2 ? 12 : 14;
+        const count = e.phase === 1 ? 10 : e.phase === 2 ? 14 : e.phase === 3 ? 18 : 22;
         const base = Math.atan2(p.y - e.y, p.x - e.x);
-        for (let i = 0; i < count; i++) { const a = base + (i / count) * Math.PI * 2; if (e.phase === 1 && i % 2 === 1) continue; G.orbs.push({ x: e.x + Math.cos(a) * 40, y: e.y - 40 + Math.sin(a) * 40, vx: Math.cos(a) * (250 + e.phase * 22), vy: Math.sin(a) * (250 + e.phase * 22), r: 17, color: '#ff6b8a', life: 3.4, dmg: atk * 0.85 * em }); }
-        e.state = 'windup'; e.stateT = 0; e.windupDur = 0.45; SFX.skill('projectile');
-      } else telegraphDash(e, 0.8, atk * 1.8 * em, 600, 1150);
+        const waves = e.phase >= 3 ? 2 : 1;
+        for (let w = 0; w < waves; w++) G.pending.push({ at: now + w * 0.26, fn: function () {
+          if (e.deadT > 0 || e.hp <= 0) return;
+          for (let i = 0; i < count; i++) { const a = base + (i / count) * Math.PI * 2 + w * 0.15; if (e.phase === 1 && i % 2 === 1) continue; G.orbs.push({ x: e.x + Math.cos(a) * 40, y: e.y - 40 + Math.sin(a) * 40, vx: Math.cos(a) * (250 + e.phase * 24), vy: Math.sin(a) * (250 + e.phase * 24), r: 17, color: w % 2 ? '#ffd0e8' : '#ff6b8a', life: 3.4, dmg: atk * 0.85 * em }); }
+          SFX.skill('projectile');
+        } });
+        e.state = 'windup'; e.stateT = 0; e.windupDur = 0.45;
+      } else if (pat === 'spiral') {
+        e.state = 'windup'; e.stateT = 0; e.windupDur = 0.5;
+        const base = Math.atan2(p.y - e.y, p.x - e.x);
+        for (let w = 0; w < 2; w++) G.pending.push({ at: now + w * 0.22, fn: function () { if (e.deadT > 0 || e.hp <= 0) return; spawnOrbRing(e.x, e.y, 16, 250 + e.phase * 24 + w * 14, atk * 0.8 * em, w ? '#ffd0e8' : '#c8b8ff', base + w * 0.2); SFX.skill('projectile'); } });
+      } else if (pat === 'ring') {
+        e.state = 'windup'; e.stateT = 0; e.windupDur = 0.6;
+        spawnRing(e.x, e.y, 780, 520, atk * 1.3 * em, 0.5, '#c8b8ff', 40);
+        spawnRing(e.x, e.y, 860, 440, atk * 1.3 * em, 1.0, '#ff6b8a', 36);
+      } else telegraphDash(e, 0.75, atk * 1.8 * em, 640, 1200);
     }
   }
 
@@ -1778,7 +2398,9 @@
     const p = G.player; const def = e.def; const now = G.time;
     const atk = monsterAtk(def, e.level);
     const ratio = e.hp / e.maxHp;
+    const prevPhS = e.phase;
     e.phase = ratio > 0.65 ? 1 : ratio > 0.35 ? 2 : ratio > 0.15 ? 3 : 4;
+    if (e.phase === 4 && prevPhS !== 4) { toast('🔥 <b>김수로왕 격노!</b> — 영혼의 폭풍이 몰아친다!!', 'bad', 2600); flash(0.35); shake(18); SFX.boom(); }
     e.facing = dx >= 0 ? 1 : -1;
     bossMove(e, dt, d, dx, dy, 1.08);
     e.bossCd -= dt;
@@ -1789,7 +2411,7 @@
       : e.phase === 3 ? ['skulls', 'soulRing', 'graveDash', 'orbs', 'slam']
       : ['skulls', 'soulRing', 'graveDash', 'orbs', 'slam', 'soulRing'];
     const pat = seq[e.patternIdx % seq.length]; e.patternIdx++;
-    e.bossCd = e.phase === 1 ? 1.85 : e.phase === 2 ? 1.5 : e.phase === 3 ? 1.25 : 1.0;
+    e.bossCd = e.phase === 1 ? 1.7 : e.phase === 2 ? 1.35 : e.phase === 3 ? 1.1 : 0.85;
     if (pat === 'skulls') {
       // 해골 폭발 3연속 (플레이어 주변 + 좌우 예측)
       e.state = 'windup'; e.stateT = 0; e.windupDur = 0.5;
@@ -1957,18 +2579,27 @@
 
   /* ------------------------------------------------------ zone travel */
   function finalUnlocked() {
-    const q = G.acc.quest;
-    return q.activeId === 'q5' || q.doneIds.indexOf('q4') >= 0 || q.doneIds.indexOf('q5') >= 0;
+    // v8: 구산중학교는 Lv.80 이상부터 개방 (보스 레벨 제한)
+    return !!G.acc && G.acc.level >= zoneLevelReq('final');
+  }
+  function zoneLockReason(kind) {
+    const need = zoneLevelReq(kind);
+    const lv = G.acc ? G.acc.level : 1;
+    if (lv < need) return 'Lv.' + need + ' 이상 입장 가능 (현재 Lv.' + lv + ')';
+    return null;
   }
   function travelTo(kind) {
     if (G.dead) return;
-    if (kind === 'final' && !finalUnlocked()) {
-      toast('🏫 <b>김해구산중학교</b>는 최종 결전지입니다.<br>수로왕릉에서 <b>김수로왕</b>을 격파하면 개방됩니다!', 'bad', 2600);
+    const lock = zoneLockReason(kind);
+    if (lock) {
+      const nm = kind === 'final' ? '김해구산중학교' : kind === 'boss' ? '수로왕릉 제단' : kind === 'elite' ? '엘리트 사냥터' : '이 구역';
+      toast('🔒 <b>' + nm + '</b>은(는) ' + lock + ' — 잡몹을 사냥해 레벨을 올리세요!', 'bad', 2800);
       SFX.deny(); return;
     }
-    G.portalCooldown = 1.0; G.portalDwell = 0; G.activePortal = null;
+    if (G.zoneKind === 'pvp' && kind !== 'pvp') cleanupPvpOnLeave();
+    G.portalCooldown = 1.0; G.portalDwell = 0; G.activePortal = null; G.nearPortal = null;
     flash(0.55); SFX.portal();
-    if (kind === 'pvp') refreshPvpRemote();
+    if (kind === 'pvp') { refreshPvpRemote(); if (!G.pvpMatch) toast('⚔ <b>온라인 아레나</b> — PVP 버튼을 눌러 실시간 1v1 매칭을 시작하세요!', 'gold', 2400); }
     if (kind !== 'safe') tutorialEvent('portal');
     addEffect({ kind: 'portalRing', x: G.player.x, y: G.player.y, color: '#ffffff', dur: 0.5 });
     if (kind === 'safe') { loadZone('safe', G.zoneKind); toast('🏯 <b>' + G.zone.name + '</b> (' + G.zone.subtitle + ') — 안전지대에 도착했습니다', 'good', 2400); }
@@ -2013,13 +2644,8 @@
 
     if (G.dead) { G.deadTimer -= dt; if (G.deadTimer <= 0) revivePlayer(); return; }
 
-    // PVP matchmaking
-    if (G.zoneKind === 'pvp') {
-      G.pvpTimer -= dt;
-      const alive = G.enemies.some(function (e) { return e.hp > 0 && e.deadT <= 0; });
-      if (!alive && G.pvpTimer <= 0) { G.enemies = []; spawnChallenger(); }
-      G.pvpNotice = '';
-    }
+    // v8: 실시간 1v1 PVP (실제 플레이어 전용 · AI 없음)
+    if (G.zoneKind === 'pvp' && G.pvpMatch) updatePvpMatch(dt);
 
     // movement (v5: 조이스틱 360° 부드러운 스티어링 — 스무딩된 아날로그 벡터)
     const jTx = G.joy.active ? G.joy.x : 0, jTy = G.joy.active ? G.joy.y : 0;
@@ -2065,19 +2691,16 @@
       if (dm.flash > 0) dm.flash = Math.max(0, dm.flash - dt * 7);
       if (dm.hp < dm.maxHp) { dm.resetT -= dt; if (dm.resetT <= 0) dm.hp = Math.min(dm.maxHp, dm.hp + dm.maxHp * dt * 0.6); }
     }
-    // portal dwell
-    G.activePortal = null;
-    if (G.portalCooldown <= 0 && !G.modalOpen && !G.dialogue) {
+    // v8: 포탈은 자동 워프하지 않는다 — 가까이 가면 '입장하기' 버튼이 나타난다
+    G.activePortal = null; G.nearPortal = null;
+    if (!G.modalOpen && !G.dialogue) {
       const portals = zone.portals || [];
+      let bestP = null, bestPD = 96;
       for (let i = 0; i < portals.length; i++) {
-        const pt = portals[i];
-        if (Math.hypot(p.x - pt.x, p.y - pt.y) < 68) {
-          G.activePortal = pt.id; G.portalDwell += dt;
-          if (G.portalDwell >= 0.42) { travelTo(pt.to); return; }
-          break;
-        }
+        const pt = portals[i]; const pd = Math.hypot(p.x - pt.x, p.y - pt.y);
+        if (pd < bestPD) { bestPD = pd; bestP = pt; }
       }
-      if (!G.activePortal) G.portalDwell = 0;
+      if (bestP) { G.nearPortal = bestP; G.activePortal = bestP.id; }
     }
     G.nearNpc = null; let bestD = 146;
     (zone.npcs || []).forEach(function (n) { const d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bestD) { bestD = d; G.nearNpc = n; } });
@@ -2091,6 +2714,12 @@
       if (now - G.lastHurt > 5) acc.hp = Math.min(H.hpMax, acc.hp + H.hpMax * 0.012 * dt);
     }
     G.saveT -= dt; if (G.saveT <= 0) { G.saveT = 5; saveAcc(); }
+    // v8: 20초 자동 저장 (localStorage + Firebase)
+    G.autoSaveT -= dt;
+    if (G.autoSaveT <= 0) {
+      G.autoSaveT = CFG.AUTOSAVE_MS || 20; G.autoSaves++; G.lastAutoSave = Date.now();
+      saveAcc();
+    }
   }
 
   /* ============================================================ RENDER */
@@ -2200,12 +2829,21 @@
     const admBtn = $('btnAdmin');
     if (admBtn) { const showAdm = isSpecialAccount(acc); if (admBtn.__show !== showAdm) { admBtn.__show = showAdm; admBtn.classList.toggle('hidden', !showAdm); } }
     const q = QUEST_BY_ID[acc.quest.activeId];
+    const againBtn = $('questAgainBtn');
     if (q) {
       const ready = acc.quest.prog >= q.goal;
       setText($('questTrackName'), q.title); setText($('questTrackDesc'), q.desc);
       setWidth($('questTrackFill'), clamp(acc.quest.prog / q.goal * 100, 0, 100));
-      const progTxt = (q.type === 'dummy' ? fmtNum(acc.quest.prog) + ' / ' + fmtNum(q.goal) : acc.quest.prog + ' / ' + q.goal) + (ready ? ' · 완료! 안내원에게 보고' : '');
+      const progTxt = (q.type === 'dummy' ? fmtNum(acc.quest.prog) + ' / ' + fmtNum(q.goal) : acc.quest.prog + ' / ' + q.goal) + (ready ? (q.repeat ? ' · 완료! 다시받기 가능' : ' · 완료! 안내원에게 보고') : '');
       setText($('questTrackProg'), progTxt); $('questTracker').classList.toggle('done', ready);
+      if (againBtn) { const showAgain = !!(q.repeat && ready); if (againBtn.__show !== showAgain) { againBtn.__show = showAgain; againBtn.classList.toggle('hidden', !showAgain); } }
+    } else {
+      setText($('questTrackName'), '퀘스트 없음');
+      setText($('questTrackDesc'), '아래 버튼을 눌러 퀘스트를 다시 받아 보세요!');
+      setWidth($('questTrackFill'), 0);
+      setText($('questTrackProg'), '');
+      $('questTracker').classList.remove('done');
+      if (againBtn) { const canAny = questAvailable().length > 0; if (againBtn.__show !== canAny) { againBtn.__show = canAny; againBtn.classList.toggle('hidden', !canAny); } }
     }
     const ni = nextAdvInfo(); const canAdv = ni && ni.can;
     $('advAlert').classList.toggle('hidden', !canAdv);
@@ -2214,7 +2852,7 @@
     if (G.zoneKind === 'boss' || G.zoneKind === 'final' || G.zoneKind === 'pvp') {
       const b = G.enemies[0];
       if (b && b.hp > 0) {
-        setText($('bossName'), b.def.name + (b.def.pvp ? ' · ' + b.def.title : ''));
+        setText($('bossName'), b.def.name + (b.def.pvp ? ' · ' + (b.def.pvpTitle || b.def.title) : ''));
         setText($('bossLv'), G.zoneKind === 'pvp' ? '★ ' + b.def.pvpRating : ('Lv.' + b.level + ' · 페이즈 ' + (b.phase || 1) + (b.phase >= 4 ? ' 격노!' : '')));
         setWidth($('bossFill'), clamp(b.hp / b.maxHp * 100, 0, 100));
         setText($('bossHpText'), fmtNum(Math.ceil(b.hp)) + ' / ' + fmtNum(b.maxHp));
@@ -2229,13 +2867,39 @@
       setText($('arenaTier'), tier.name); $('arenaTier').style.background = tier.color;
       setText($('arenaRating'), '★ ' + pv.rating);
       setText($('arenaRecord'), pv.wins + '승 ' + pv.losses + '패' + (pv.streak > 1 ? ' · ' + pv.streak + '연승' : ''));
+      if (!G.pvpMatch && !G.pvpQueue.active) {
+        setText($('bossName'), '실시간 1v1 PVP 대기 중');
+        setText($('bossLv'), '실제 플레이어 전용');
+        setWidth($('bossFill'), 0);
+        setText($('bossHpText'), '⚔ PVP 버튼을 눌러 실시간 1v1 매칭을 시작하세요!');
+        $('bossBadge').textContent = 'PVP';
+      }
     }
+    const pex = $('pvpExitBtn');
+    if (pex) { const showEx = (G.zoneKind === 'pvp' && !G.pvpQueue.active); if (pex.__show !== showEx) { pex.__show = showEx; pex.classList.toggle('hidden', !showEx); } }
     syncTutorial();
   }
   function updateContextButton() {
     const btn = $('btnInteract');
-    if (G.nearNpc && !G.modalOpen && !G.dialogue && !G.dead) { btn.classList.remove('hidden'); const lb = btn.querySelector('.lb'); if (lb.__t !== '대화') { lb.__t = '대화'; lb.textContent = '대화'; } }
-    else btn.classList.add('hidden');
+    const pp = $('portalPrompt');
+    if (G.nearPortal && !G.modalOpen && !G.dialogue && !G.dead) {
+      btn.classList.remove('hidden'); const lb = btn.querySelector('.lb'); if (lb.__t !== '입장') { lb.__t = '입장'; lb.textContent = '입장'; }
+      if (pp) {
+        const lock = zoneLockReason(G.nearPortal.to);
+        pp.classList.remove('hidden'); pp.classList.toggle('locked', !!lock);
+        setText($('ppLabel'), lock ? '🔒 ' + G.nearPortal.label + ' — 입장 불가' : '🌀 입장하기 — ' + G.nearPortal.label);
+        setText($('ppSub'), lock ? lock : (G.nearPortal.sub || '탭 또는 F 키로 입장'));
+        try {
+          const sp = R.worldToScreen(G.nearPortal.x, G.nearPortal.y);
+          const lv = getLocalViewport();
+          const bx = clamp(sp.x, 130, lv.w - 130), by = clamp(sp.y - 74, 110, lv.h - 150);
+          if (pp.__x !== Math.round(bx) || pp.__y !== Math.round(by)) { pp.__x = Math.round(bx); pp.__y = Math.round(by); pp.style.left = bx + 'px'; pp.style.top = by + 'px'; }
+        } catch (e) { /* ignore */ }
+      }
+    } else {
+      btn.classList.add('hidden');
+      if (pp) pp.classList.add('hidden');
+    }
   }
 
   /* ========================================================== DIALOGUE */
@@ -2272,6 +2936,17 @@
       return;
     }
     const q = QUEST_BY_ID[acc.quest.activeId]; const ni = nextAdvInfo(); const ready = q && acc.quest.prog >= q.goal; const lines = []; const JOB_BY_NODE = JOBS[acc.nodeId];
+    if (!q) {
+      say('진행 중인 퀘스트가 없군요! <b>받을 수 있는 퀘스트</b>를 골라 다시 시작해 보세요.');
+      const av = questAvailable();
+      av.slice(0, 3).forEach(function (nq) {
+        addOpt((nq.repeat ? '🔄 다시받기: ' : '📜 받기: ') + nq.title, 'primary', function () { closeDialogue(); acceptQuest(nq.id); openDialogueFor(npc); });
+      });
+      addOpt('📜 퀘스트 목록 열기', '', function () { closeDialogue(); openQuestModal(); });
+      addOpt('닫기', '', closeDialogue);
+      if (ni && ni.can) addOpt(ni.special ? '🌟 ' + specialLabel(JOB_BY_NODE) + ' ' + ni.stage + '초월하기 (Lv.' + ni.need + ' 달성!)' : '⚡ 전직하기 (Lv.' + ni.need + ' 달성!)', 'gold', function () { closeDialogue(); openAdvModal(); });
+      return;
+    }
     if (ready) {
       say('호오, <b>' + q.title + '</b>을(를) 해냈군요! 정말 대단해요, ' + esc(acc.name) + ' 모험가님!<br><span style="color:#a05a00">보상: ' + q.rewardText + '</span>');
       addOpt('🎁 보상 받기', 'gold', function () { claimQuest(); openDialogueFor(npc); });
@@ -2287,15 +2962,15 @@
     if (ni && ni.can) addOpt(ni.special ? '🌟 ' + specialLabel(JOB_BY_NODE) + ' ' + ni.stage + '초월하기 (Lv.' + ni.need + ' 달성!)' : '⚡ 전직하기 (Lv.' + ni.need + ' 달성!)', 'primary', function () { closeDialogue(); openAdvModal(); });
     else if (ni) lines.push((ni.special ? specialLabel(JOB_BY_NODE) + ' ' + ni.stage + '초월' : '다음 전직') + '은 <b>Lv.' + ni.need + '</b>에 가능하답니다. (현재 Lv.' + acc.level + ')');
     if (!ready) addOpt('알겠습니다!', 'primary', closeDialogue);
+    addOpt('📜 퀘스트 목록 · 취소', '', function () { closeDialogue(); openQuestModal(); });
     if (ni && ni.can) addOpt('닫기', '', closeDialogue);
     if (lines.length) $('dlgText').innerHTML += '<br><span style="color:#7a6a8a;font-size:13px">' + lines.join(' ') + '</span>';
   }
   function closeDialogue() { G.dialogue = null; $('dialogue').classList.add('hidden'); }
   function interact() {
     if (G.modalOpen || G.dead || G.dialogue) return;
+    if (G.nearPortal) { SFX.click(); travelTo(G.nearPortal.to); return; }
     if (G.nearNpc) { SFX.click(); openDialogueFor(G.nearNpc); return; }
-    const portals = G.zone.portals || [];
-    for (let i = 0; i < portals.length; i++) { if (Math.hypot(G.player.x - portals[i].x, G.player.y - portals[i].y) < 90) { travelTo(portals[i].to); return; } }
   }
 
   /* ========================================================== CHAT (v6)
@@ -2583,10 +3258,20 @@
     const rows = [['atk', '공격력', 'SP 1당 공격력 +1%'], ['hp', '생명력', 'SP 1당 최대 HP +1.5%'], ['crit', '치명타', 'SP 1당 치명타 +0.25%'], ['def', '방어력', 'SP 1당 방어력 +1.5'], ['spd', '속도', 'SP 1당 이동속도 +0.4%']];
     $('spRows').innerHTML = rows.map(function (r) {
       return '<div class="sp-row"><span class="sp-name">' + r[1] + '</span><span class="sp-desc">' + r[2] + '</span><span class="sp-val">' + acc.spAlloc[r[0]] + '</span>' +
-        '<button type="button" class="sp-btn" data-sp="' + r[0] + '"' + (acc.sp <= 0 ? ' disabled' : '') + '>+</button></div>';
+        '<span class="sp-btns">' +
+        '<button type="button" class="sp-btn" data-sp="' + r[0] + '" data-sp-n="1"' + (acc.sp <= 0 ? ' disabled' : '') + '>+1</button>' +
+        '<button type="button" class="sp-btn s10" data-sp="' + r[0] + '" data-sp-n="10"' + (acc.sp <= 0 ? ' disabled' : '') + '>+10</button>' +
+        '<button type="button" class="sp-btn s100" data-sp="' + r[0] + '" data-sp-n="100"' + (acc.sp <= 0 ? ' disabled' : '') + '>+100</button>' +
+        '</span></div>';
     }).join('');
     Array.prototype.forEach.call($('spRows').querySelectorAll('.sp-btn'), function (b) {
-      b.addEventListener('click', function () { const k = b.dataset.sp; if (acc.sp <= 0) return; acc.sp--; acc.spAlloc[k]++; computeHero(); SFX.buy(); saveAcc(); renderCharModal(); });
+      b.addEventListener('click', function () {
+        const k = b.dataset.sp; const want = Math.max(1, Number(b.dataset.spN) || 1);
+        if (acc.sp <= 0) return;
+        const n = Math.min(acc.sp, want);
+        acc.sp -= n; acc.spAlloc[k] += n; computeHero(); SFX.buy(); saveAcc(); renderCharModal();
+        if (n < want) toast('남은 SP가 부족해 <b>+' + n + '</b>만 투자했습니다.', 'good', 1400);
+      });
     });
     const ni = nextAdvInfo(); const box = $('advBox');
     if (!ni) {
@@ -2719,18 +3404,31 @@
     if (q) {
       const ready = acc.quest.prog >= q.goal;
       const prog = q.type === 'dummy' ? fmtNum(acc.quest.prog) + ' / ' + fmtNum(q.goal) : acc.quest.prog + ' / ' + q.goal;
-      html += '<div class="quest-card ' + (ready ? 'ready' : 'active') + '"><h4>' + (ready ? '✅ ' : '📌 ') + q.title + (ready ? ' — 완료! 안내원에게 보고' : '') + '</h4><div class="qc-desc">' + q.desc + '</div>' +
+      html += '<div class="quest-card ' + (ready ? 'ready' : 'active') + '"><h4>' + (ready ? '✅ ' : '📌 ') + q.title + (q.repeat ? ' <span class="qc-tag">반복</span>' : '') + (ready ? ' — 완료! ' + (q.repeat ? '다시받기 가능' : '안내원에게 보고') : '') + '</h4><div class="qc-desc">' + q.desc + '</div>' +
         '<div class="bar-mini"><div style="width:' + clamp(acc.quest.prog / q.goal * 100, 0, 100) + '%;background:linear-gradient(90deg,#56e06a,#b9ff5a)"></div></div>' +
-        '<div class="qc-prog">' + prog + '</div><div class="qc-rew">보상: ' + q.rewardText + '</div></div>';
+        '<div class="qc-prog">' + prog + '</div><div class="qc-rew">보상: ' + q.rewardText + '</div>' +
+        '<div class="quest-actions"><button type="button" class="small-btn danger" id="btnQuestCancel">❌ 퀘스트 취소</button></div></div>';
+    } else {
+      html += '<div class="quest-card"><h4>📭 진행 중인 퀘스트 없음</h4><div class="qc-desc">아래 <b>받을 수 있는 퀘스트</b>에서 다시 받아 보세요!</div></div>';
     }
-    html += '<h3 class="sec-title">다음 퀘스트</h3>';
-    const order = QUEST_ORDER; const idx = order.indexOf(acc.quest.activeId); let shown = 0;
-    for (let i = idx + 1; i < order.length && shown < 3; i++) { const nq = QUEST_BY_ID[order[i]]; html += '<div class="quest-card cleared"><h4>🔒 ' + nq.title + '</h4><div class="qc-desc">' + nq.desc + '</div><div class="qc-rew">보상: ' + nq.rewardText + '</div></div>'; shown++; }
+    const avail = questAvailable();
+    html += '<h3 class="sec-title">받을 수 있는 퀘스트</h3>';
+    if (!avail.length) html += '<div class="quest-card"><div class="qc-desc">모든 퀘스트를 완료했어요! 🎉</div></div>';
+    avail.forEach(function (nq) {
+      const wasDone = (acc.quest.doneIds || []).indexOf(nq.id) >= 0;
+      html += '<div class="quest-card' + (nq.repeat ? ' repeat' : '') + '"><h4>' + (wasDone || nq.repeat ? '🔄 ' : '📜 ') + nq.title + (nq.repeat ? ' <span class="qc-tag">반복</span>' : '') + '</h4><div class="qc-desc">' + nq.desc + '</div><div class="qc-rew">보상: ' + nq.rewardText + '</div>' +
+        '<div class="quest-actions"><button type="button" class="small-btn primary" data-quest-accept="' + nq.id + '">' + (wasDone || nq.repeat ? '🔄 다시받기' : '📜 받기') + '</button></div></div>';
+    });
     html += '<h3 class="sec-title">완료한 퀘스트</h3>';
     const done = acc.quest.doneIds || [];
     if (!done.length) html += '<div class="quest-card"><div class="qc-desc">아직 완료한 퀘스트가 없습니다.</div></div>';
-    else done.forEach(function (id) { const dq = QUEST_BY_ID[id]; if (dq) html += '<div class="quest-card cleared"><h4>✔ ' + dq.title + '</h4><div class="qc-rew">보상: ' + dq.rewardText + '</div></div>'; });
+    else done.forEach(function (id) { const dq = QUEST_BY_ID[id]; if (dq) html += '<div class="quest-card cleared"><h4>✔ ' + dq.title + (dq.repeat ? ' <span class="qc-tag">반복</span>' : '') + '</h4><div class="qc-rew">보상: ' + dq.rewardText + '</div></div>'; });
     $('questList').innerHTML = html;
+    const cb = $('btnQuestCancel');
+    if (cb) cb.addEventListener('click', function () { SFX.click(); cancelQuest(); renderQuestModal(); });
+    Array.prototype.forEach.call($('questList').querySelectorAll('[data-quest-accept]'), function (b) {
+      b.addEventListener('click', function () { SFX.click(); acceptQuest(b.dataset.questAccept); renderQuestModal(); });
+    });
   }
 
   /* ---------------------------------------------------- server modal */
@@ -2969,6 +3667,9 @@
     $('setSfx').value = Math.round(G.settings.sfx * 100); $('setSfxVal').textContent = Math.round(G.settings.sfx * 100) + '%';
     $('setFxLevel').value = Math.round(G.settings.fx * 100); $('setFxVal').textContent = G.settings.fx <= 0.02 ? '꺼짐' : Math.round(G.settings.fx * 100) + '%';
     $('setFx').checked = G.settings.fx > 0.02;
+    if ($('setDmgNum')) { $('setDmgNum').checked = G.settings.damageNumbers !== false; $('setDmgNumVal').textContent = G.settings.damageNumbers !== false ? '켜짐' : '꺼짐'; }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-quality]'), function (b) { b.classList.toggle('on', b.dataset.quality === (G.settings.quality || 'high')); });
+    const db = $('btnDmg'); if (db) { db.classList.toggle('off', G.settings.damageNumbers === false); db.textContent = G.settings.damageNumbers === false ? '🔇' : '🔢'; }
     updateOrientButtons();
     const curPreset = (G.settings.layout && G.settings.layout.preset) || 'default';
     Array.prototype.forEach.call(document.querySelectorAll('.lay-preset'), function (b) { b.classList.toggle('on', b.dataset.layout === curPreset); });
@@ -3062,16 +3763,24 @@
     R.drawWorldMap($('worldMapCv'), G.serverId, G.zoneKind, { t: G.time });
     const zoneDescs = {
       safe: '안전지대 — 허수아비 · NPC 상점 · 5개 포탈', normal: '일반 사냥터 — 몬스터 Lv.' + acc.level,
-      elite: '엘리트 사냥터 — 엘리트 Lv.' + Math.min(CFG.MAX_LEVEL, acc.level + 2), boss: '보스 사냥터 — ' + (MONSTERS[SERVER_BY_ID[G.serverId].boss] ? MONSTERS[SERVER_BY_ID[G.serverId].boss].name : '보스'),
-      pvp: 'PVP 온라인 아레나 — 챌린저와 실시간 대전', final: '최종 결전지 — 구산중 원혼왕 (극악)',
+      elite: '엘리트 사냥터 (Lv.15+) — 엘리트 Lv.' + Math.min(CFG.MAX_LEVEL, acc.level + 2), boss: '보스 사냥터 (Lv.30+) — ' + (MONSTERS[SERVER_BY_ID[G.serverId].boss] ? MONSTERS[SERVER_BY_ID[G.serverId].boss].name : '보스'),
+      pvp: 'PVP 온라인 아레나 — 실시간 1v1 매칭', final: '최종 결전지 (Lv.80+) — 구산중 원혼왕 (극악)',
     };
     const kinds = ['safe', 'normal', 'elite', 'boss', 'pvp', 'final'];
+    const titles = { safe: '김해 수련광장', normal: SERVER_BY_ID[G.serverId].zones.normal.name, elite: SERVER_BY_ID[G.serverId].zones.elite.name, boss: SERVER_BY_ID[G.serverId].zones.boss.name, pvp: '온라인 아레나', final: '김해구산중학교' };
     $('mapZoneList').innerHTML = kinds.map(function (k) {
       const cur = k === G.zoneKind;
-      const titles = { safe: '김해 수련광장', normal: SERVER_BY_ID[G.serverId].zones.normal.name, elite: SERVER_BY_ID[G.serverId].zones.elite.name, boss: SERVER_BY_ID[G.serverId].zones.boss.name, pvp: '온라인 아레나', final: '김해구산중학교' };
-      const locked = k === 'final' && !finalUnlocked();
-      return '<div class="map-zone' + (cur ? ' cur' : '') + '"><b>' + titles[k] + (cur ? ' <span class="mz-here">현재 위치</span>' : '') + (locked ? ' 🔒' : '') + '</b><span>' + zoneDescs[k] + '</span></div>';
+      const lock = zoneLockReason(k);
+      const locked = !!lock;
+      return '<div class="map-zone' + (cur ? ' cur' : '') + '"><b>' + titles[k] + (cur ? ' <span class="mz-here">현재 위치</span>' : '') + (locked ? ' 🔒 Lv.' + zoneLevelReq(k) + '+' : '') + '</b><span>' + zoneDescs[k] + '</span>' +
+        '<button type="button" class="map-tp-btn' + (cur || locked ? ' off' : '') + '" data-tp="' + k + '"' + (cur || locked ? ' disabled' : '') + '>' + (cur ? '📍 현재 위치' : locked ? '🔒 ' + lock : '⚡ 텔레포트') + '</button></div>';
     }).join('');
+    Array.prototype.forEach.call($('mapZoneList').querySelectorAll('[data-tp]'), function (b) {
+      b.addEventListener('click', function () {
+        const k = b.dataset.tp; if (!k || k === G.zoneKind) return;
+        SFX.click(); closeModal('modalMap'); travelTo(k);
+      });
+    });
   }
   function openMapModal() { if (G.dead) return; SFX.click(); closeDialogue(); renderMapModal(); openModal('modalMap'); }
 
@@ -3086,7 +3795,7 @@
       const t = pvpTier(x.rating);
       return '<div class="rank-row' + (x.me ? ' me' : '') + (x.real ? ' real' : '') + '"><span class="rk-no">' + (i + 1) + '</span><span class="rk-name">' + esc(x.name) + (x.real ? ' <span class="rk-real">🎮 실시간' + (x.level ? ' · Lv.' + x.level : '') + '</span>' : '') + '</span><span class="rk-tier" style="background:' + t.color + '">' + t.name + '</span><span class="rk-pt">★ ' + x.rating + '</span></div>';
     }).join('');
-    $('pvpServerInfo').textContent = '현재 서버: ' + SERVER_BY_ID[G.serverId].title + ' ' + SERVER_BY_ID[G.serverId].name + ' · 랭크 전적은 3개 서버에서 100% 공유됩니다.' + (onlineConnected() ? ' · 🌐 온라인 PVP 플레이어 ' + (G.pvpRemote || []).length + '명 실시간 동기화' : '');
+    $('pvpServerInfo').textContent = '현재 서버: ' + SERVER_BY_ID[G.serverId].title + ' ' + SERVER_BY_ID[G.serverId].name + ' · 랭크 전적은 3개 서버에서 100% 공유됩니다.' + (onlineConnected() ? ' · 🌐 실제 온라인 플레이어 ' + ((G.pvpRemote || []).length + 1) + '명' : ' · ⚠ 오프라인');
   }
   function openPvpModal() { if (G.dead) return; SFX.click(); closeDialogue(); renderPvpModal(); openModal('modalPvp'); refreshPvpRemote().then(function () { if (G.modalOpen === 'modalPvp') renderPvpModal(); }); }
 
@@ -3191,7 +3900,27 @@
   Array.prototype.forEach.call(document.querySelectorAll('[data-orient]'), function (b) {
     b.addEventListener('click', function () { SFX.click(); setOrientation(b.dataset.orient); });
   });
-  $('btnPvpEnter').addEventListener('click', function () { SFX.click(); closeModal('modalPvp'); if (G.zoneKind !== 'pvp') travelTo('pvp'); });
+  $('btnPvpEnter').addEventListener('click', function () { SFX.click(); startPvpQueue(); });
+  $('btnPvpLeaveWait').addEventListener('click', function () { stopPvpQueue(true); });
+  $('pvpExitBtn').addEventListener('click', function () { SFX.click(); leavePvpToSafe(); });
+  $('btnPvpResultExit').addEventListener('click', function () { SFX.click(); leavePvpToSafe(); });
+  $('portalPrompt').addEventListener('click', function (e) { e.preventDefault(); if (G.nearPortal && !G.dead) { SFX.click(); travelTo(G.nearPortal.to); } });
+  $('questAgainBtn').addEventListener('click', function () { SFX.click(); acceptBestQuest(); });
+  $('btnDmg').addEventListener('click', function () {
+    G.settings.damageNumbers = G.settings.damageNumbers === false; saveSettings(); renderSettings(); SFX.click();
+    toast(G.settings.damageNumbers ? '🔢 데미지 숫자 표시 <b>켜짐</b>' : '🔕 데미지 숫자 표시 <b>꺼짐</b> (화면이 깔끔해집니다)', 'good', 1600);
+  });
+  $('setDmgNum').addEventListener('change', function () {
+    G.settings.damageNumbers = $('setDmgNum').checked; saveSettings(); renderSettings(); SFX.click();
+    toast(G.settings.damageNumbers ? '🔢 데미지 숫자 표시 <b>켜짐</b>' : '🔕 데미지 숫자 표시 <b>꺼짐</b>', 'good', 1500);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-quality]'), function (b) {
+    b.addEventListener('click', function () {
+      const q = b.dataset.quality; if (['high', 'medium', 'low'].indexOf(q) < 0) return;
+      G.settings.quality = q; applyQuality(); saveSettings(); renderSettings(); SFX.click();
+      toast('🎨 그래픽 품질: <b>' + ({ high: '높음', medium: '보통', low: '낮음' })[q] + '</b>' + (q === 'low' ? ' — 발광·그림자 최소화로 최고 속도!' : ''), 'good', 1700);
+    });
+  });
 
   // Gacha buttons
   $('btnGachaEquip').addEventListener('click', function () {
@@ -3226,8 +3955,9 @@
   // 씬 밖 빈 곳 터치 시 텍스트 선택/확대 방지
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+  /* v8.1: 모달·관리자 패널·대기 오버레이·스크롤 영역 안에서는 터치 스크롤을 절대 막지 않는다 */
   document.addEventListener('touchmove', function (e) {
-    if (e.target && e.target.closest && e.target.closest('.panel, .modal, input, textarea, select, .tutorial-box')) return;
+    if (e.target && e.target.closest && e.target.closest('.panel, .modal, .modal-scroll, .pw-card, .pvp-wait, .pvp-result, .admin-body, .admin-player-list, .admin-gift-grid, .admin-gift-card, #hud .scrollable, input, textarea, select, .tutorial-box, [data-scroll]')) return;
     e.preventDefault();
   }, { passive: false });
 
@@ -3318,6 +4048,12 @@
       if (k === 'escape') { if (G.modalOpen) closeModal(G.modalOpen); else if (G.screen === 'create' || G.screen === 'login' || G.screen === 'server') showScreen('title'); }
       return;
     }
+    if (G.pvpQueue && G.pvpQueue.active) {
+      if (k === ' ' || k === 'arrowup' || k === 'w' || k === 'enter') { GeoGame.jump(); }
+      else if (k === 'escape') stopPvpQueue(true);
+      return;
+    }
+    if (G.pvpResultOpen && k === 'escape') { leavePvpToSafe(); return; }
     if (G.modalOpen) { if (k === 'escape') { if (G.modalOpen === 'modalGacha') { if (G.gacha && G.gacha.stage !== 'shake') { closeModal('modalGacha'); G.gacha = null; } } else closeModal(G.modalOpen); } return; }
     if (G.dialogue) { if (k === 'escape' || k === 'f') closeDialogue(); return; }
     if (G.layoutEditing) { if (k === 'escape') finishLayoutEdit(false); return; }
@@ -3350,7 +4086,7 @@
   window.addEventListener('resize', function () { applyOrientation(); applyControlLayout(); R.resize(); });
   window.addEventListener('orientationchange', function () { setTimeout(function () { applyOrientation(); applyControlLayout(); R.resize(); }, 120); });
   document.addEventListener('visibilitychange', function () { if (document.hidden) saveAcc(); else { Online.putNow(); GiftService.poll(); } });
-  window.addEventListener('pagehide', function () { Online.remove(G.serverId); saveAcc(); onlineBeaconLeave(); });
+  window.addEventListener('pagehide', function () { if (G.pvpQueue.active && G.accountId) try { fetch(fbUrl(pvpQueuePath(G.serverId, G.accountId)), { method: 'DELETE', keepalive: true }); } catch (e) { } Online.remove(G.serverId); saveAcc(); onlineBeaconLeave(); });
   window.addEventListener('beforeunload', function () { Online.remove(G.serverId); });
   /* 페이지 이탈 시 keepalive DELETE 요청을 한 번 더 확실하게 보낸다 */
   function onlineBeaconLeave() {
@@ -3365,7 +4101,8 @@
     if (G.hitStop > 0) { G.hitStop = Math.max(0, G.hitStop - dt); dt *= 0.18; }
     G.time += dt; G.frameNo++;
     if (G.screen === 'game') {
-      const paused = !!G.modalOpen || !!G.dialogue || G.dead || !!G.layoutEditing;
+      if (G.pvpQueue.active) { try { pvpQueueTick(); } catch (err) { console.error(err); } }
+      const paused = !!G.modalOpen || !!G.dialogue || G.dead || !!G.layoutEditing || !!G.pvpQueue.active || !!G.pvpResultOpen;
       if (!paused) { try { update(dt); } catch (err) { console.error(err); } }
       else if (G.dead) { G.deadTimer -= dt; if (G.deadTimer <= 0) revivePlayer(); }
       try { Online.tick(dt); } catch (err) { /* ignore */ }
@@ -3439,6 +4176,7 @@
   /* ============================================================ BOOT */
   function boot() {
     loadSettings();
+    applyQuality();
     AccountStore.ensureSeed();
     AccountStore.syncAll();  // v6: 클라우드 계정과 병합 · 시드/오프라인 계정 업로드
     Online.init();
@@ -3479,7 +4217,26 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '7.0.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '8.0.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        nearPortal: G.nearPortal ? { id: G.nearPortal.id, to: G.nearPortal.to, label: G.nearPortal.label, lock: zoneLockReason(G.nearPortal.to) } : null,
+        portalPrompt: (function () { const el = document.getElementById('portalPrompt'); return el && !el.classList.contains('hidden') ? { hidden: false, label: document.getElementById('ppLabel').textContent, sub: document.getElementById('ppSub').textContent, left: el.style.left, top: el.style.top } : null; })(),
+        questAvailable: (G.acc ? questAvailable().map(function (q) { return q.id; }) : []),
+        questAgainVisible: !!(document.getElementById('questAgainBtn') && !document.getElementById('questAgainBtn').classList.contains('hidden')),
+        autoSave: { every: CFG.AUTOSAVE_MS || 20, count: G.autoSaves, lastAt: G.lastAutoSave, savedAt: G.acc ? G.acc.savedAt : 0 },
+        pvpMatch: G.pvpMatch ? { id: G.pvpMatch.id, role: G.pvpMatch.role, oppId: G.pvpMatch.oppId, oppName: G.pvpMatch.opp ? G.pvpMatch.opp.name : '', result: G.pvpMatch.result, oppState: G.pvpMatch.oppState ? { x: G.pvpMatch.oppState.x, y: G.pvpMatch.oppState.y, hp: G.pvpMatch.oppState.hp } : null, incoming: G.pvpMatch.incoming.length, lastSend: G.pvpMatch.lastSend, lastPoll: G.pvpMatch.lastPoll } : null,
+        pvpQueue: { active: G.pvpQueue.active, joinedAt: G.pvpQueue.joinedAt },
+        pvpResultOpen: !!G.pvpResultOpen, pvpLastResult: G.pvpLastResult,
+        pvpRankCount: G.acc ? pvpRankList().length : 0, pvpRankNames: G.acc ? pvpRankList().map(function (x) { return x.name; }) : [],
+        geo: GeoGame.state,
+        zoneDims: G.zone ? { w: G.zone.w, h: G.zone.h, obstacles: (G.zone.obstacles || []).length, spawns: (G.zone.spawns || []).length } : null,
+        accessories: ACCESSORIES.length, shopAccessories: SHOP_ACCESSORIES.length,
+        zoneReqs: ZONE_LEVEL_REQ, zoneLock: G.zoneKind ? zoneLockReason(G.zoneKind) : null,
+        skillSfx: (SFX._stats.skill || []).slice(-6),
+        pvpExitVisible: !!(document.getElementById('pvpExitBtn') && !document.getElementById('pvpExitBtn').classList.contains('hidden')),
+        pvpResultVisible: !!(document.getElementById('pvpResult') && !document.getElementById('pvpResult').classList.contains('hidden')),
+        pvpWaitVisible: !!(document.getElementById('pvpWait') && !document.getElementById('pvpWait').classList.contains('hidden')),
+        damageNumbers: G.settings.damageNumbers !== false, quality: G.settings.quality || 'high',
+        geoCanvas: (function () { const c = document.getElementById('geoCanvas'); return c ? { w: c.width, h: c.height } : null; })(),
         adminButtonVisible: !!(document.getElementById('btnAdmin') && !document.getElementById('btnAdmin').classList.contains('hidden')),
         admin: { filter: G.admin.filter, target: G.admin.target ? Object.assign({}, G.admin.target) : null, players: (G.admin.players || []).map(function (p) { return { name: p.name, studentId: p.studentId, serverId: p.serverId, serverLabel: p.serverLabel, level: p.level, jobName: p.jobName, zone: p.zone }; }) },
         serverConfig: JSON.parse(JSON.stringify(G.serverConfig || {})),
@@ -3498,7 +4255,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '7.0.0',
+    version: '8.0.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

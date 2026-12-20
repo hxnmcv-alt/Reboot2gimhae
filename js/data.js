@@ -14,6 +14,10 @@ const CFG = {
   PRESENCE_SYNC_MS: 350,    // 내 실시간 상태(위치·스킬·채팅) 전송 주기 (ms)
   GIFT_POLL_MS: 1500,       // v7: 관리자 선물/지원 실시간 수신 폴링 주기
   SERVER_CONFIG_POLL_MS: 2200, // v7: 서버 열림/닫힘 상태 동기화 주기
+  PVP_QUEUE_STALE_MS: 15000, // v8: PVP 대기열 만료
+  PVP_SYNC_MS: 130,          // v8: 실시간 1v1 PVP 상태 동기화 주기
+  PVP_POLL_MS: 140,          // v8: 상대 상태/피격 이벤트 폴링 주기
+  AUTOSAVE_MS: 20,           // v8: 자동 저장 주기(초)
   MAX_LEVEL: 300,
   ADV_LEVELS: [20, 40, 60],
   JECHON_ADV_LEVELS: [20, 60, 120, 200],
@@ -23,9 +27,13 @@ const CFG = {
   VIEW_H: 600,
   TILE: 64,
   EGG_ANIM_MS: 1250,
-  WORLD_W: 3000,
-  WORLD_H: 2200,
+  WORLD_W: 4400,
+  WORLD_H: 3200,
 };
+
+/* v8: 구역별 입장 레벨 제한 (보스는 레벨을 올린 뒤 도전!) */
+const ZONE_LEVEL_REQ = { safe: 1, normal: 1, elite: 15, boss: 30, pvp: 1, final: 80 };
+function zoneLevelReq(kind) { return ZONE_LEVEL_REQ[kind] || 1; }
 
 /* ------------------------------------------------------------------ util */
 function seededRand(seed) {
@@ -45,7 +53,8 @@ function fmtNum(n) {
 
 function expNeed(level) {
   if (level >= CFG.MAX_LEVEL) return 0;
-  return Math.round(96 * Math.pow(level, 1.36));
+  // v8: 완만해진 레벨업 곡선 — 잡몹 사냥으로 차근차근 성장
+  return Math.round(125 * Math.pow(level, 1.5));
 }
 
 function levelFactor(level) {
@@ -68,7 +77,7 @@ const JOB_RAW = [
   {
     id: 'sword', name: '검사', role: '근접 밸런스', tagline: '검 하나로 균형 잡힌 전투!',
     desc: '공격과 생존의 밸런스가 좋은 근접 전사. 3연격 콤보와 회전 베기로 다수를 상대한다.',
-    color: '#e84545', aura: 'rgba(255,107,107,0.55)', weapon: { kind: 'sword', color: '#ff5a5a' },
+    color: '#e84545', hat: 'helm', aura: 'rgba(255,107,107,0.55)', weapon: { kind: 'sword', color: '#ff5a5a' },
     base: { atk: 105000, hp: 1250, mp: 120, crit: 12, def: 12, spd: 1.00, critDmg: 1.8 },
     skills: [
       sk({ name: '연속 베기', type: 'multi', hits: 2, mult: 1.05, range: 160, arc: 1.4, mp: 12, cd: 1.5, color: '#ff8a6b', desc: '전방을 두 번 빠르게 베어낸다.' }),
@@ -112,7 +121,7 @@ const JOB_RAW = [
   {
     id: 'fighter', name: '파이터', role: '고속 연격', tagline: '주먹이 곧 법이다!',
     desc: '빠른 연타와 강력한 어퍼컷으로 적을 몰아붙이는 격투가. 공격 속도가 빠르다.',
-    color: '#ff8a2a', aura: 'rgba(255,170,60,0.55)', weapon: { kind: 'fist', color: '#ffb347' },
+    color: '#ff8a2a', hat: 'headband', aura: 'rgba(255,170,60,0.55)', weapon: { kind: 'fist', color: '#ffb347' },
     base: { atk: 112000, hp: 1150, mp: 100, crit: 16, def: 10, spd: 1.05, critDmg: 1.85 },
     skills: [
       sk({ name: '연타 난타', type: 'multi', hits: 4, mult: 0.62, range: 140, arc: 1.15, mp: 12, cd: 1.4, color: '#ffb347', desc: '전방에 4연타를 퍼붓는다.' }),
@@ -156,7 +165,7 @@ const JOB_RAW = [
   {
     id: 'mage', name: '마법사', role: '원거리 폭발', tagline: '원소의 힘을 손끝에!',
     desc: '원거리에서 불꽃과 번개를 쏘아보내는 고화력 마법사. 체력은 약하지만 화력이 뛰어나다.',
-    color: '#4d8bff', aura: 'rgba(77,139,255,0.55)', weapon: { kind: 'staff', color: '#6fa8ff' },
+    color: '#4d8bff', hat: 'wizardhat', aura: 'rgba(77,139,255,0.55)', weapon: { kind: 'staff', color: '#6fa8ff' },
     base: { atk: 118000, hp: 900, mp: 200, crit: 14, def: 5, spd: 0.98, critDmg: 1.9 },
     skills: [
       sk({ name: '파이어볼', type: 'projectile', mult: 1.6, radius: 82, range: 520, mp: 14, cd: 1.3, color: '#ff7a3c', desc: '불덩이를 날려 적을 폭발시킨다.' }),
@@ -200,7 +209,7 @@ const JOB_RAW = [
   {
     id: 'tank', name: '탱커', role: '방어 · 근접', tagline: '내 방패 뒤로 오라!',
     desc: '높은 체력과 방어력으로 적의 공격을 버텨내는 전선의 수호자. 묵직한 한 방이 일품이다.',
-    color: '#8d99ae', aura: 'rgba(141,153,174,0.55)', weapon: { kind: 'shield', color: '#b8863b' },
+    color: '#8d99ae', hat: 'greathelm', aura: 'rgba(141,153,174,0.55)', weapon: { kind: 'shield', color: '#b8863b' },
     base: { atk: 98000, hp: 1700, mp: 110, crit: 8, def: 25, spd: 0.94, critDmg: 1.75 },
     skills: [
       sk({ name: '방패 강타', type: 'slash', mult: 1.25, range: 145, arc: 1.8, mp: 10, cd: 1.2, color: '#ffd27a', knock: 120, desc: '넓은 범위를 방패로 강타한다.' }),
@@ -244,7 +253,7 @@ const JOB_RAW = [
   {
     id: 'healer', name: '힐러', role: '회복 + 성광 공격', tagline: '빛은 나를 치유하고 적을 심판한다!',
     desc: '모든 스킬이 성스러운 빛으로 적을 공격하면서 동시에 자신을 회복시킨다.',
-    color: '#ffd75e', aura: 'rgba(255,230,120,0.6)', weapon: { kind: 'holyStaff', color: '#ffe066' },
+    color: '#ffd75e', hat: 'halo', aura: 'rgba(255,230,120,0.6)', weapon: { kind: 'holyStaff', color: '#ffe066' },
     base: { atk: 100000, hp: 1050, mp: 220, crit: 12, def: 8, spd: 1.0, critDmg: 1.85 },
     skills: [
       sk({ name: '성광', type: 'projectile', mult: 1.4, radius: 76, range: 520, mp: 12, cd: 1.1, color: '#ffe066', healPct: 0.03, desc: '성스러운 빛구슬을 날려 적을 태우고 체력을 회복한다.' }),
@@ -678,56 +687,53 @@ const JOB_LIST = JOB_RAW.map(function (l) { return l.id; });
    ========================================================================= */
 function buildJecheon() {
   const levels = CFG.JECHON_ADV_LEVELS;
+  /* v8: 제천대성 전용 스킬 — 붉은/황금/불꽃 테마 (여의봉 신축 강타 · 분신술 · 근두운 화염 회오리 · 화안금정 폭발) */
   const raw = [
     {
       id: 'jecheon', stage: 0, name: '제천대성', role: '천상의 원숭이 왕',
-      desc: '천상의 원숭이 왕. 여의봉과 근두운으로 천지를 가른다. 초월할수록 금고아·여의봉·불꽃 날개가 각성한다.',
+      desc: '천상의 원숭이 왕. 끝없이 늘어나는 여의봉과 분신술, 근두운의 화염으로 천지를 가른다.',
       color: '#ff8a2a', aura: 'rgba(255,196,80,0.62)', weapon: { kind: 'ruyi', color: '#ff5a2a' },
       boost: { atk: 1, hp: 1, mp: 1, crit: 0, def: 0, spd: 0 },
       skills: [
-        sk({ name: '여의봉 강타', type: 'slash', mult: 2.6, range: 205, arc: 1.75, mp: 16, cd: 1.6, color: '#ffd24a', knock: 260, desc: '여의봉을 크게 휘둘러 전방을 후려친다.' }),
-        sk({ name: '근두운 회오리', type: 'spin', mult: 3.4, radius: 215, mp: 24, cd: 4.5, color: '#7ee8ff', desc: '근두운을 타고 회전하며 주변을 쓸어버린다.' }),
-        sk({ name: '천지격파', type: 'aoe', mult: 6.5, radius: 265, range: 480, mp: 40, cd: 10, color: '#ff9a3c', desc: '여의봉을 내리쳐 대지를 폭발시킨다.' }),
+        sk({ name: '여의봉 신축 강타', type: 'ruyiSlam', mult: 2.8, radius: 190, range: 430, mp: 16, cd: 1.6, color: '#ffd24a', knock: 260, delay: 0.24, desc: '여의봉이 하늘로 길게 뻗었다가 지면을 내려찍어 전방을 분쇄한다.' }),
+        sk({ name: '근두운 화염 회오리', type: 'fireTornado', mult: 3.4, radius: 210, range: 420, mp: 24, cd: 4.5, color: '#ff8a2a', desc: '근두운을 타고 불꽃 회오리를 일으켜 주변을 휩쓸어 버린다.' }),
+        sk({ name: '화안금정 폭발', type: 'fireBurst', mult: 6.5, radius: 280, range: 480, mp: 40, cd: 10, color: '#ff5c2a', desc: '금빛 화안(火眼)이 폭발하며 대지를 불꽃으로 태운다.' }),
       ],
     },
     {
       id: 'jecheon.t1', stage: 1, name: '제천대성 · 1초월', boost: { atk: 1.35, hp: 1.3, mp: 1.3, crit: 5, def: 6, spd: 0.04 },
-      desc: '빛나는 금고아와 구름 오라가 깨어난다. 여의봉이 금빛으로 타오른다.',
-      color: '#ffb23c', aura: 'rgba(255,220,120,0.72)', weapon: { kind: 'ruyi', color: '#ffb23c' },
+      desc: '빛나는 금고아와 구름 오라가 깨어난다. 여의봉이 금빛으로 타오른다.', color: '#ffb23c', aura: 'rgba(255,220,120,0.72)', weapon: { kind: 'ruyi', color: '#ffb23c' },
       skills: [
-        sk({ name: '초월·여의봉 일섬', type: 'wave', mult: 3.4, range: 390, arc: 1.2, mp: 18, cd: 1.7, color: '#ffe066', desc: '전방으로 거대한 금빛 여의봉 참격파를 날린다.' }),
-        sk({ name: '초월·근두운 폭풍', type: 'nova', mult: 4.4, radius: 255, mp: 26, cd: 5, color: '#8ff0ff', desc: '구름 폭풍이 주변을 휩쓸어 버린다.' }),
-        sk({ name: '초월·천지개벽', type: 'beam', mult: 7.5, length: 620, width: 104, mp: 42, cd: 10, color: '#ffb23c', desc: '하늘을 가르는 황금 여의봉 빔을 발사한다.' }),
+        sk({ name: '초월·천신분신술', type: 'clones', mult: 1.6, hits: 5, radius: 290, range: 480, mp: 20, cd: 1.8, color: '#ffd24a', desc: '제천대성의 분신 5체가 사방에서 동시에 여의봉을 내리친다.' }),
+        sk({ name: '초월·불꽃 회오리', type: 'fireTornado', mult: 4.6, radius: 255, range: 460, mp: 26, cd: 5, color: '#ff9a3c', desc: '타오르는 근두운이 거대한 화염 회오리가 되어 주변을 불태운다.' }),
+        sk({ name: '초월·제천 폭렬', type: 'fireBurst', mult: 8.0, radius: 330, range: 540, mp: 42, cd: 10, color: '#ff7a2a', desc: '하늘의 화안이 대지를 향해 폭렬한다.' }),
       ],
     },
     {
       id: 'jecheon.t2', stage: 2, name: '제천대성 · 2초월', boost: { atk: 1.45, hp: 1.35, mp: 1.3, crit: 6, def: 6, spd: 0.05 },
-      desc: '여의봉이 원래 크기로 커지고 황금 갑옷과 구름 날개가 깃든다.',
-      color: '#ffc93c', aura: 'rgba(255,226,120,0.78)', weapon: { kind: 'ruyi', color: '#ffc93c' },
+      desc: '여의봉이 원래 크기로 커지고 황금 갑옷과 구름 날개가 깃든다.', color: '#ffc93c', aura: 'rgba(255,226,120,0.78)', weapon: { kind: 'ruyi', color: '#ffc93c' },
       skills: [
-        sk({ name: '파천 여의봉', type: 'multi', hits: 4, mult: 1.55, range: 225, arc: 1.85, mp: 18, cd: 1.5, color: '#ffc93c', knock: 200, desc: '여의봉을 4번 연속 휘둘러 전방을 분쇄한다.' }),
-        sk({ name: '만리 근두운', type: 'meteors', mult: 4.2, count: 5, radius: 150, range: 500, mp: 30, cd: 6, color: '#a8f0ff', desc: '근두운 구름덩이가 5곳에 쏟아진다.' }),
-        sk({ name: '천상의 봉격', type: 'beam', mult: 9.5, length: 720, width: 132, hits: 2, mp: 46, cd: 9.5, color: '#ff7a2a', desc: '천상을 두 번 가르는 거대한 여의봉 섬광.' }),
+        sk({ name: '파천 여의봉 강타', type: 'ruyiSlam', mult: 4.6, radius: 235, range: 500, mp: 18, cd: 1.5, color: '#ffc93c', knock: 240, delay: 0.24, desc: '거대해진 여의봉이 천지를 갈라 내려찍는다.' }),
+        sk({ name: '분신 폭풍난무', type: 'clones', mult: 2.0, hits: 6, radius: 330, range: 540, mp: 28, cd: 5.2, color: '#ffb23c', desc: '여섯 분신이 폭풍처럼 몰려들어 무수히 내리친다.' }),
+        sk({ name: '천상의 화염 폭풍', type: 'fireTornado', mult: 9.5, radius: 340, range: 520, mp: 46, cd: 9.5, color: '#ff7a2a', desc: '천상을 휘감은 화염 폭풍이 모든 것을 삼킨다.' }),
       ],
     },
     {
       id: 'jecheon.t3', stage: 3, name: '제천대성 · 3초월', boost: { atk: 1.6, hp: 1.45, mp: 1.35, crit: 8, def: 8, spd: 0.06 },
-      desc: '불꽃 왕관과 불꽃 날개가 솟구친다. 모든 스킬이 화염을 두른다.',
-      color: '#ff8a3c', aura: 'rgba(255,150,60,0.82)', weapon: { kind: 'ruyi', color: '#ff7a2a' },
+      desc: '불꽃 왕관과 불꽃 날개가 솟구친다. 모든 스킬이 붉은 화염을 두른다.', color: '#ff8a3c', aura: 'rgba(255,150,60,0.82)', weapon: { kind: 'ruyi', color: '#ff7a2a' },
       skills: [
-        sk({ name: '축지법 연속 봉격', type: 'dashStrike', mult: 5.0, length: 430, width: 124, mp: 22, cd: 1.6, color: '#ff8a3c', desc: '축지법으로 순간 돌진하며 여의봉을 휘두른다.' }),
-        sk({ name: '불꽃 근두운', type: 'nova', mult: 7.0, radius: 305, mp: 32, cd: 5, color: '#ff5c2a', desc: '불꽃 구름이 폭발하며 주변을 태운다.' }),
-        sk({ name: '제천 불꽃 폭풍', type: 'meteors', mult: 6.2, count: 7, radius: 170, range: 540, mp: 48, cd: 9, color: '#ff4a2a', desc: '불꽃 운석 7개가 천지를 불태운다.' }),
+        sk({ name: '축지법·불꽃 강타', type: 'dashStrike', mult: 5.2, length: 460, width: 132, mp: 22, cd: 1.6, color: '#ff8a3c', desc: '축지법으로 불꽃을 그리며 순간 돌진해 여의봉을 휘두른다.' }),
+        sk({ name: '불꽃 근두운 회오리', type: 'fireTornado', mult: 7.2, radius: 320, range: 520, mp: 32, cd: 5, color: '#ff5c2a', desc: '불꽃 근두운이 거대한 회오리가 되어 세상을 태운다.' }),
+        sk({ name: '제천 화안 폭발', type: 'fireBurst', mult: 12.0, radius: 390, range: 580, mp: 48, cd: 9, color: '#ff4a2a', desc: '제천대성의 화안이 대지를 갈라 폭발한다.' }),
       ],
     },
     {
       id: 'jecheon.t4', stage: 4, name: '제천대성 · 4초월', boost: { atk: 1.9, hp: 1.6, mp: 1.5, crit: 12, def: 10, spd: 0.08 },
-      desc: '제천대성의 궁극 각성. 황금 불꽃 후광과 여섯 날개가 온 하늘을 비춘다.',
-      color: '#fff2a8', aura: 'rgba(255,246,190,0.9)', weapon: { kind: 'ruyi', color: '#fff2a8' },
+      desc: '제천대성의 궁극 각성. 황금 불꽃 후광과 여섯 날개가 온 하늘을 비춘다.', color: '#fff2a8', aura: 'rgba(255,246,190,0.9)', weapon: { kind: 'ruyi', color: '#fff2a8' },
       skills: [
-        sk({ name: '대성·여의봉 천지참', type: 'wave', mult: 6.5, range: 540, arc: 1.65, mp: 24, cd: 1.4, color: '#fff2a8', desc: '천지를 가르는 거대한 황금 참격파를 발사한다.' }),
-        sk({ name: '대성·근두운 대폭풍', type: 'nova', mult: 10.0, radius: 390, mp: 36, cd: 4.5, color: '#ffd24a', desc: '거대한 근두운 폭풍이 세상을 뒤덮는다.' }),
-        sk({ name: '대성·제천개벽', type: 'aoe', mult: 18.0, radius: 430, range: 640, mp: 55, cd: 8.5, color: '#fff6d0', desc: '제천대성의 궁극기. 하늘과 땅을 동시에 폭발시킨다.' }),
+        sk({ name: '대성·여의봉 천지강타', type: 'ruyiSlam', mult: 9.5, radius: 300, range: 580, mp: 24, cd: 1.4, color: '#fff2a8', knock: 300, delay: 0.22, desc: '하늘 끝까지 뻗은 황금 여의봉이 천지를 갈라 내려찍는다.' }),
+        sk({ name: '대성·천신분신난무', type: 'clones', mult: 3.2, hits: 8, radius: 420, range: 640, mp: 36, cd: 4.5, color: '#ffd24a', desc: '여덟 분신이 황금 불꽃과 함께 사방에서 난무한다.' }),
+        sk({ name: '대성·화안금정 대폭발', type: 'fireBurst', mult: 18.0, radius: 460, range: 700, mp: 55, cd: 8.5, color: '#fff6d0', desc: '제천대성의 궁극기. 화안금정이 하늘과 땅을 동시에 불태운다.' }),
       ],
     },
   ];
@@ -764,52 +770,53 @@ buildJecheon();
    ========================================================================= */
 function buildOkhwang() {
   const levels = CFG.OKHWANG_ADV_LEVELS;
+  /* v8: 옥황상제 전용 스킬 — 청옥/백금/천상 뇌전 테마 (다중 천벌 낙뢰 · 거대 옥새 천명 마법진 · 성좌 천상 광선 심판) */
   const raw = [
     {
       id: 'okhwang', stage: 0, name: '옥황상제', role: '천상의 옥제',
-      desc: '면류관을 쓴 천상의 옥제. 옥홀과 천뢰로 천지를 심판한다. 초월할수록 면류관의 옥구슬·옥홀·청금 오라가 더욱 성대해진다.',
+      desc: '면류관을 쓴 천상의 옥제. 하늘의 천벌과 거대한 옥새, 별자리 광선으로 삼계를 심판한다.',
       color: '#7ff0ff', aura: 'rgba(120,235,255,0.62)', weapon: { kind: 'jade', color: '#8ff4d0' },
       boost: { atk: 1, hp: 1, mp: 1, crit: 0, def: 0, spd: 0 },
       skills: [
-        sk({ name: '옥홀 강타', type: 'slash', mult: 2.6, range: 205, arc: 1.75, mp: 16, cd: 1.6, color: '#8ff4d0', knock: 260, desc: '옥홀을 크게 휘둘러 천상의 옥빛으로 전방을 후려친다.' }),
-        sk({ name: '천뢰 회오리', type: 'spin', mult: 3.4, radius: 215, mp: 24, cd: 4.5, color: '#7fe8ff', desc: '창천의 번개가 나선으로 휘감아 주변을 쓸어버린다.' }),
-        sk({ name: '천제의 심판', type: 'aoe', mult: 6.5, radius: 265, range: 480, mp: 40, cd: 10, color: '#ffe066', desc: '옥홀을 천지에 내리쳐 황금 벼락으로 심판한다.' }),
+        sk({ name: '천벌 낙뢰', type: 'heavenBolts', mult: 2.8, count: 4, radius: 130, range: 480, mp: 16, cd: 1.6, color: '#8ff4d0', desc: '하늘에서 청옥빛 천벌 벼락이 연이어 내리꽂힌다.' }),
+        sk({ name: '천명 마법진', type: 'jadeSeal', mult: 3.6, radius: 230, range: 430, mp: 24, cd: 4.5, color: '#7fe8ff', desc: '발밑에 거대한 천명 마법진이 펼쳐지고 옥새가 솟아 폭발한다.' }),
+        sk({ name: '성좌 광선 심판', type: 'starRay', mult: 6.5, count: 3, radius: 150, range: 560, mp: 40, cd: 10, color: '#bff6ff', desc: '성좌가 정렬되며 천상의 광선 세 줄기가 적을 심판한다.' }),
       ],
     },
     {
       id: 'okhwang.t1', stage: 1, name: '옥황상제 · 1초월', boost: { atk: 1.35, hp: 1.3, mp: 1.3, crit: 5, def: 6, spd: 0.04 },
       desc: '면류관의 옥구슬이 빛나고 천상의 구름과 별빛 오라가 깨어난다.', color: '#8ff4d0', aura: 'rgba(150,244,255,0.72)', weapon: { kind: 'jade', color: '#9ff8e0' },
       skills: [
-        sk({ name: '초월·옥홀 천광', type: 'wave', mult: 3.4, range: 390, arc: 1.2, mp: 18, cd: 1.7, color: '#9ff6ff', desc: '전방으로 거대한 옥빛 참격파를 날린다.' }),
-        sk({ name: '초월·천둥 폭풍', type: 'nova', mult: 4.4, radius: 255, mp: 26, cd: 5, color: '#ffe066', desc: '창천의 뇌운이 폭발해 주변을 휩쓴다.' }),
-        sk({ name: '초월·천뢰 봉인', type: 'chain', mult: 5.5, targets: 6, range: 480, mp: 42, cd: 10, color: '#7fe8ff', desc: '황금 봉인이 적들을 잇달아 내리치며 천둥을 내린다.' }),
+        sk({ name: '초월·구천 뇌전', type: 'heavenBolts', mult: 2.2, count: 6, radius: 140, range: 520, mp: 18, cd: 1.7, color: '#9ff6ff', desc: '구천의 뇌전 여섯 줄기가 적진에 무리로 쏟아진다.' }),
+        sk({ name: '초월·옥광 봉인진', type: 'jadeSeal', mult: 5.2, radius: 270, range: 470, mp: 26, cd: 5, color: '#8ff4d0', desc: '옥빛 봉인 마법진이 펼쳐지며 거대 옥새가 천명을 내린다.' }),
+        sk({ name: '초월·천뢰 연쇄 심판', type: 'chain', mult: 5.8, targets: 6, range: 480, mp: 42, cd: 10, color: '#7fe8ff', desc: '청옥 번개가 적들을 잇달아 꿰뚫으며 천둥을 내린다.' }),
       ],
     },
     {
       id: 'okhwang.t2', stage: 2, name: '옥황상제 · 2초월', boost: { atk: 1.45, hp: 1.35, mp: 1.3, crit: 6, def: 6, spd: 0.05 },
       desc: '청금 도포와 천의가 하늘로 치솟고 별빛 후광이 두 겹으로 퍼진다.', color: '#ffd95a', aura: 'rgba(255,225,120,0.78)', weapon: { kind: 'jade', color: '#ffe27a' },
       skills: [
-        sk({ name: '뇌제 연격', type: 'multi', hits: 4, mult: 1.55, range: 225, arc: 1.85, mp: 18, cd: 1.5, color: '#8ff4d0', knock: 200, desc: '옥홀을 4번 연속 휘둘러 천둥을 연이어 터뜨린다.' }),
-        sk({ name: '황천의 운뢰', type: 'meteors', mult: 4.2, count: 5, radius: 150, range: 520, mp: 30, cd: 6, color: '#9ff6ff', desc: '황천의 뇌운이 5곳에 쏟아져 벼락을 내린다.' }),
-        sk({ name: '천제 봉인', type: 'beam', mult: 9.5, length: 720, width: 132, hits: 2, mp: 46, cd: 9.5, color: '#ffe066', desc: '천상을 두 번 가르는 거대한 황금 봉인광.' }),
+        sk({ name: '뇌제의 다중 천벌', type: 'heavenBolts', mult: 2.6, count: 8, radius: 150, range: 540, mp: 18, cd: 1.5, color: '#ffe066', desc: '백금빛 천벌 여덟 줄기가 동시에 하늘을 가른다.' }),
+        sk({ name: '황천 옥새 강림', type: 'jadeSeal', mult: 6.4, radius: 300, range: 500, mp: 30, cd: 5.8, color: '#ffe27a', desc: '황천의 거대 옥새가 강림해 대지를 짓누른다.' }),
+        sk({ name: '성좌 천광 심판', type: 'starRay', mult: 10.5, count: 5, radius: 165, range: 620, mp: 46, cd: 9.5, color: '#fff0a8', desc: '다섯 별자리에서 쏟아지는 천상 광선이 적을 심판한다.' }),
       ],
     },
     {
       id: 'okhwang.t3', stage: 3, name: '옥황상제 · 3초월', boost: { atk: 1.6, hp: 1.45, mp: 1.35, crit: 8, def: 8, spd: 0.06 },
       desc: '옥홀에 뇌광이 감기고 별빛 날개와 구름 발판이 솟구친다.', color: '#7fe8ff', aura: 'rgba(130,235,255,0.84)', weapon: { kind: 'jade', color: '#7fe8ff' },
       skills: [
-        sk({ name: '구천 현뢰', type: 'dashStrike', mult: 5.0, length: 430, width: 124, mp: 22, cd: 1.6, color: '#7fe8ff', desc: '구천의 번개로 순식간에 돌진하며 옥홀을 휘두른다.' }),
-        sk({ name: '뇌명 운해', type: 'nova', mult: 7.0, radius: 305, mp: 32, cd: 5, color: '#ffe066', desc: '뇌명이 울리는 운해가 폭발하며 주변을 태운다.' }),
-        sk({ name: '천벌 낙뢰', type: 'meteors', mult: 6.2, count: 7, radius: 170, range: 540, mp: 48, cd: 9, color: '#8ff4d0', desc: '천벌의 낙뢰 7발이 천지를 내리친다.' }),
+        sk({ name: '구천 뇌광 돌진', type: 'dashStrike', mult: 5.2, length: 460, width: 132, mp: 22, cd: 1.6, color: '#7fe8ff', desc: '구천의 번개로 순식간에 돌진하며 옥홀을 휘두른다.' }),
+        sk({ name: '뇌명 옥새 폭발', type: 'jadeSeal', mult: 8.2, radius: 340, range: 520, mp: 32, cd: 5, color: '#9ff6ff', desc: '뇌명이 울리는 옥새가 폭발하며 뇌전을 흩뿌린다.' }),
+        sk({ name: '천벌 폭풍 낙뢰', type: 'heavenBolts', mult: 3.4, count: 12, radius: 170, range: 600, mp: 48, cd: 9, color: '#ffe066', desc: '천벌의 폭풍이 열두 줄기 낙뢰로 대지를 뒤덮는다.' }),
       ],
     },
     {
       id: 'okhwang.t4', stage: 4, name: '옥황상제 · 4초월', boost: { atk: 1.9, hp: 1.6, mp: 1.5, crit: 12, def: 10, spd: 0.08 },
       desc: '옥황상제의 궁극 각성. 면류관의 옥구슬과 청금 후광이 온 하늘을 비춘다.', color: '#fff2a8', aura: 'rgba(255,246,190,0.92)', weapon: { kind: 'jade', color: '#fff2a8' },
       skills: [
-        sk({ name: '태상·옥홀 천지참', type: 'wave', mult: 6.5, range: 540, arc: 1.65, mp: 24, cd: 1.4, color: '#fff2a8', desc: '천지를 가르는 거대한 청금 참격파를 발사한다.' }),
-        sk({ name: '태상·천뢰 대폭풍', type: 'nova', mult: 10.0, radius: 390, mp: 36, cd: 4.5, color: '#8ff4d0', desc: '태고의 천뢰 폭풍이 세상을 뒤덮는다.' }),
-        sk({ name: '태상·삼계 심판', type: 'aoe', mult: 18.0, radius: 430, range: 640, mp: 55, cd: 8.5, color: '#fff6d0', desc: '옥황상제의 궁극기. 삼계를 황금 벼락으로 심판한다.' }),
+        sk({ name: '태상·구천천벌', type: 'heavenBolts', mult: 3.6, count: 10, radius: 180, range: 660, mp: 24, cd: 1.4, color: '#fff2a8', desc: '태상의 구천천벌 열 줄기가 하늘을 가르고 적을 태운다.' }),
+        sk({ name: '태상·천명 옥새 진법', type: 'jadeSeal', mult: 12.0, radius: 420, range: 620, mp: 36, cd: 4.5, color: '#fff6d0', desc: '천명이 새겨진 거대 옥새 진법이 삼계를 짓누르고 폭발한다.' }),
+        sk({ name: '태상·성좌 천상광선', type: 'starRay', mult: 18.0, count: 8, radius: 190, range: 720, mp: 55, cd: 8.5, color: '#ffffff', desc: '옥황상제의 궁극기. 여덟 성좌에서 쏟아지는 천상 광선이 세상을 심판한다.' }),
       ],
     },
   ];
@@ -849,6 +856,33 @@ const ACCESSORIES = [
     desc: '봉황대의 기운이 깃든 부적. 방어력과 최대 HP가 오른다.', bonus: { def: 15, hpPct: 8 } },
   { id: 'gujibongBracelet', name: '구지봉 팔찌', slot: 'bracelet', slotName: '팔찌', price: 11000, color: '#b06bff', icon: 'bracelet',
     desc: '구지봉의 바람을 담은 팔찌. 이동 속도와 공격력이 오른다.', bonus: { spdPct: 10, atkPct: 6 } },
+  /* ---- v8 신규 악세사리 12종 ---- */
+  { id: 'garakBronzeRing', name: '가락국 청동 반지', slot: 'ring', slotName: '반지', price: 6000, color: '#c9944a', icon: 'ring',
+    desc: '고대 가락국의 청동으로 주조한 반지. 공격력과 치명타가 오른다.', bonus: { atkPct: 8, crit: 2 } },
+  { id: 'yeonjiLotusRing', name: '연지 연꽃 반지', slot: 'ring', slotName: '반지', price: 8000, color: '#ff8fb3', icon: 'ring',
+    desc: '연지공원 연꽃잎을 닮은 분홍 반지. 최대 HP와 방어력이 오른다.', bonus: { hpPct: 11, def: 6 } },
+  { id: 'bongriGoldEarring', name: '봉리단길 금빛 귀걸이', slot: 'earring', slotName: '귀걸이', price: 13000, color: '#ffd24a', icon: 'earring',
+    desc: '봉리단길 카페 불빛처럼 반짝이는 귀걸이. 치명타와 이동속도가 오른다.', bonus: { crit: 6, spdPct: 4 } },
+  { id: 'astroSkyNecklace', name: '김해천문대 별빛 목걸이', slot: 'necklace', slotName: '목걸이', price: 14500, color: '#6f8cff', icon: 'necklace',
+    desc: '천문대 돔에서 떨어진 별빛을 담은 목걸이. MP와 공격력이 오른다.', bonus: { mpPct: 22, atkPct: 6 } },
+  { id: 'hwajeongCirclet', name: '화정글샘 서클릿', slot: 'earring', slotName: '귀걸이', price: 16500, color: '#5fe0c0', icon: 'earring',
+    desc: '화정글샘 도서관의 지혜가 깃든 서클릿. HP와 MP가 크게 오른다.', bonus: { hpPct: 12, mpPct: 18 } },
+  { id: 'jangyuTigerCharm', name: '장유 화산 호랑이 부적', slot: 'charm', slotName: '부적', price: 15500, color: '#ff9a3c', icon: 'charm',
+    desc: '장유화산 호랑이의 기운을 담은 부적. 공격력과 치명타가 오른다.', bonus: { atkPct: 11, crit: 4 } },
+  { id: 'daecheongLuckyCharm', name: '대청계곡 행운 부적', slot: 'charm', slotName: '부적', price: 9500, color: '#7dffb0', icon: 'charm',
+    desc: '대청계곡 물소리처럼 상쾌한 행운의 부적. 이동속도와 HP가 오른다.', bonus: { spdPct: 8, hpPct: 7 } },
+  { id: 'gayaPotteryBracelet', name: '가야누리 토기 팔찌', slot: 'bracelet', slotName: '팔찌', price: 17500, color: '#d9a45b', icon: 'bracelet',
+    desc: '가야 토기 문양을 새긴 팔찌. 방어력과 최대 HP가 크게 오른다.', bonus: { def: 22, hpPct: 10 } },
+  { id: 'daeseongRelicCharm', name: '대성동 고분 발굴 부적', slot: 'charm', slotName: '부적', price: 19000, color: '#c0a060', icon: 'charm',
+    desc: '대성동 고분 출토 유물의 힘이 담긴 부적. 공격력과 최대 HP가 오른다.', bonus: { atkPct: 9, hpPct: 12, def: 8 } },
+  { id: 'nakdongRiverBracelet', name: '낙동강 강바람 팔찌', slot: 'bracelet', slotName: '팔찌', price: 12500, color: '#4bc8ff', icon: 'bracelet',
+    desc: '낙동강 너머로 부는 강바람을 담은 팔찌. 이동속도와 치명타가 오른다.', bonus: { spdPct: 12, crit: 3 } },
+  { id: 'gusanFlowerNecklace', name: '구산동 들꽃 목걸이', slot: 'necklace', slotName: '목걸이', price: 7000, color: '#ffd0e0', icon: 'necklace',
+    desc: '구산동 들판의 야생화를 엮은 목걸이. HP와 공격력이 오른다.', bonus: { hpPct: 8, atkPct: 5 } },
+  { id: 'bunsanseongNecklace', name: '분산성 수호 목걸이', slot: 'necklace', slotName: '목걸이', price: 20000, color: '#9aa8ff', icon: 'necklace',
+    desc: '분산성 산성에서 빛난 수호의 목걸이. 방어력과 치명타 피해가 오른다.', bonus: { def: 20, crit: 7, atkPct: 7 } },
+  { id: 'gayaOathBracelet', name: '가야의 맹세 팔찌', slot: 'bracelet', slotName: '팔찌', price: 23000, color: '#ff3b5c', icon: 'bracelet',
+    desc: '가야의 맹세가 새겨진 붉은 팔찌. 공격력과 치명타가 크게 오른다.', bonus: { atkPct: 14, crit: 6 } },
 {
   id: 'caracalAcc', name: '카라칼(플로파) 액세서리', slot: 'special', slotName: '특별', price: 0, color: '#d98a3c', icon: 'caracal', img: 'assets/caracal-acc.png', hidden: true,
   desc: '욕조에서 기어 나온 카라칼(플로파). 장착하면 작은 카라칼 친구들이 캐릭터 주위를 맴돈다!',
@@ -952,11 +986,11 @@ const MONSTERS = {
   reed: { id: 'reed', name: '갈대 괴물', tier: 'elite', kind: 'reed', body: '#8fb04a', accent: '#ffe0a0', eye: '#2a3a12', scale: 1.25, hpMult: 0.95, atkMult: 0.95, spd: 96, radius: 40, expMult: 9, goldMult: 8.5, range: 88, atkCd: 1.7, windup: 0.7, ranged: true },
   bull: { id: 'bull', name: '황소귀신', tier: 'elite', kind: 'bull', body: '#c94a3c', accent: '#fff0d6', eye: '#ffe14a', scale: 1.32, hpMult: 1.08, atkMult: 1.1, spd: 100, radius: 46, expMult: 9.5, goldMult: 9.5, range: 86, atkCd: 1.8, windup: 0.7 },
   /* bosses (per server) */
-  suroKing: { id: 'suroKing', name: '김수로왕', tier: 'boss', kind: 'suroKing', body: '#343a66', accent: '#7df2d0', eye: '#7df2d0', scale: 2.1, hpMult: 1.3, atkMult: 1.22, spd: 84, radius: 76, expMult: 58, goldMult: 68, range: 120, atkCd: 2.0, windup: 0.85, bossAI: 'suro' },
-  fogLord: { id: 'fogLord', name: '안개의 군주', tier: 'boss', kind: 'wraith', body: '#5a4b8a', accent: '#c8b8ff', eye: '#ff5cff', scale: 1.85, hpMult: 1.1, atkMult: 1.05, spd: 86, radius: 64, expMult: 44, goldMult: 42, range: 110, atkCd: 2.1, windup: 0.85 },
-  smithGhost: { id: 'smithGhost', name: '대장장이 망령', tier: 'boss', kind: 'smith', body: '#4a5568', accent: '#ff8a3c', eye: '#ffd24a', scale: 1.9, hpMult: 1.12, atkMult: 1.05, spd: 80, radius: 68, expMult: 44, goldMult: 46, range: 112, atkCd: 2.15, windup: 0.9 },
+  suroKing: { id: 'suroKing', name: '김수로왕', tier: 'boss', kind: 'suroKing', body: '#343a66', accent: '#7df2d0', eye: '#7df2d0', scale: 2.1, hpMult: 1.8, atkMult: 1.5, spd: 88, radius: 76, expMult: 58, goldMult: 68, range: 120, atkCd: 1.9, windup: 0.8, bossAI: 'suro' },
+  fogLord: { id: 'fogLord', name: '안개의 군주', tier: 'boss', kind: 'wraith', body: '#5a4b8a', accent: '#c8b8ff', eye: '#ff5cff', scale: 1.85, hpMult: 1.55, atkMult: 1.35, spd: 90, radius: 64, expMult: 44, goldMult: 42, range: 110, atkCd: 1.9, windup: 0.8, bossAI: 'generic' },
+  smithGhost: { id: 'smithGhost', name: '대장장이 망령', tier: 'boss', kind: 'smith', body: '#4a5568', accent: '#ff8a3c', eye: '#ffd24a', scale: 1.9, hpMult: 1.6, atkMult: 1.35, spd: 84, radius: 68, expMult: 44, goldMult: 46, range: 112, atkCd: 1.95, windup: 0.85, bossAI: 'generic' },
   /* 최종 보스 — 김해구산중학교 극악(Extreme/Hell) */
-  gosanLord: { id: 'gosanLord', name: '구산중 원혼왕', tier: 'boss', kind: 'gosanLord', body: '#2a1830', accent: '#ff3b5c', eye: '#ff4a4a', scale: 2.25, hpMult: 1.9, atkMult: 1.45, spd: 96, radius: 82, expMult: 95, goldMult: 110, range: 130, atkCd: 1.8, windup: 0.8, bossAI: 'gosan', finalBoss: true },
+  gosanLord: { id: 'gosanLord', name: '구산중 원혼왕', tier: 'boss', kind: 'gosanLord', body: '#2a1830', accent: '#ff3b5c', eye: '#ff4a4a', scale: 2.25, hpMult: 2.7, atkMult: 1.9, spd: 100, radius: 82, expMult: 95, goldMult: 110, range: 130, atkCd: 1.65, windup: 0.75, bossAI: 'gosan', finalBoss: true },
 };
 const NORMAL_ROSTER = ['mole', 'boar', 'toad', 'cat'];
 const ELITE_ROSTER = ['statue', 'reed', 'bull'];
@@ -970,7 +1004,8 @@ function monsterAtk(def, level) {
   return 132 * def.atkMult * levelFactor(level);
 }
 function monsterExp(def, level) {
-  return Math.max(1, Math.round(expNeed(level) * 0.24 * def.expMult));
+  // v8: 잡몹 1마리 ≈ 9% 레벨 (약 11마리당 1레벨), 엘리트·보스는 배수만큼 크게
+  return Math.max(1, Math.round(expNeed(level) * 0.09 * def.expMult));
 }
 function monsterGold(def, level) {
   return Math.round(560 * def.goldMult * levelFactor(level));
@@ -1056,8 +1091,8 @@ const QUESTS = [
   { id: 'q1', title: '허수아비 적응 훈련', type: 'dummy', goal: 2000000, desc: '수련광장의 허수아비에게 누적 2,000,000 데미지를 입혀라!', reward: { gold: 5000, expLevels: 1.2 }, rewardText: '5,000 G · EXP 1.2레벨분' },
   { id: 'q2', title: '들판의 두더지 소탕', type: 'killNormal', goal: 12, desc: '사냥터에서 일반 몬스터를 12마리 처치하라.', reward: { gold: 12000, expLevels: 1.5, items: { hp1: 3 } }, rewardText: '12,000 G · EXP 1.5레벨분 · 초롱 HP 물약 ×3' },
   { id: 'q3', title: '엘리트 토벌 대작전', type: 'killElite', goal: 3, desc: '엘리트 사냥터에서 엘리트 몬스터 3마리를 처치하라.', reward: { gold: 25000, expLevels: 1.5, items: { spd1: 2 } }, rewardText: '25,000 G · EXP 1.5레벨분 · 질풍 물약 ×2' },
-  { id: 'q4', title: '수로왕릉의 김수로왕 격파', type: 'killBoss', goal: 1, desc: '수로왕릉 제단에서 해골 영혼 군주 김수로왕을 격파하라.', reward: { gold: 80000, expLevels: 2.0, eggs: { egg10: 1 } }, rewardText: '80,000 G · EXP 2레벨분 · 10,000원 알 ×1' },
-  { id: 'q5', title: '[최종] 김해구산중학교 최종 결전', type: 'killFinalBoss', goal: 1, desc: '최종 결전지 김해구산중학교에서 극악 보스 구산중 원혼왕을 격파하라!', reward: { gold: 500000, expLevels: 3.0, eggs: { egg100: 2 } }, rewardText: '500,000 G · EXP 3레벨분 · 100,000원 알 ×2' },
+  { id: 'q4', title: '수로왕릉의 김수로왕 격파', type: 'killBoss', goal: 1, desc: 'Lv.30 이상이 되어 수로왕릉 제단에서 해골 영혼 군주 김수로왕을 격파하라.', reward: { gold: 80000, expLevels: 2.0, eggs: { egg10: 1 } }, rewardText: '80,000 G · EXP 2레벨분 · 10,000원 알 ×1' },
+  { id: 'q5', title: '[최종] 김해구산중학교 최종 결전', type: 'killFinalBoss', goal: 1, desc: 'Lv.80 이상이 되어 최종 결전지 김해구산중학교에서 극악 보스 구산중 원혼왕을 격파하라!', reward: { gold: 500000, expLevels: 3.0, eggs: { egg100: 2 } }, rewardText: '500,000 G · EXP 3레벨분 · 100,000원 알 ×2' },
   { id: 'qr1', title: '[반복] 들판 순찰', type: 'killNormal', goal: 20, repeat: true, desc: '일반 몬스터를 20마리 처치하라.', reward: { gold: 30000, expLevels: 1.5, items: { hp2: 2 } }, rewardText: '30,000 G · EXP 1.5레벨분 · 가야 회복약 ×2' },
   { id: 'qr2', title: '[반복] 엘리트 사냥', type: 'killElite', goal: 4, repeat: true, desc: '엘리트 몬스터를 4마리 처치하라.', reward: { gold: 55000, expLevels: 1.6, items: { atk1: 2 } }, rewardText: '55,000 G · EXP 1.6레벨분 · 힘의 물약 ×2' },
 ];
@@ -1067,7 +1102,7 @@ const QUEST_ORDER = ['q1', 'q2', 'q3', 'q4', 'q5', 'qr1', 'qr2'];
 
 /* ----------------------------------------------------------------- zones */
 const WORLD_W = CFG.WORLD_W, WORLD_H = CFG.WORLD_H;
-const ARENA = { x: 1500, y: 1100 };
+const ARENA = { x: WORLD_W / 2, y: WORLD_H / 2 };
 
 function pushDecor(obstacles, rnd, count, avoid) {
   // helper not used externally
@@ -1078,53 +1113,55 @@ function buildSafeZone(server) {
   const rnd = seededRand(1000 + server.id);
   const obstacles = [];
   const trees = [
-    [250, 250, 1.3], [530, 185, 1.0], [2480, 200, 1.12], [2770, 250, 1.36], [200, 1940, 1.24], [500, 2030, 1.06],
-    [2530, 2000, 1.12], [2820, 1910, 1.32], [1030, 185, 0.95], [2020, 185, 1.0], [150, 730, 1.0], [150, 1490, 1.05],
-    [2860, 730, 1.0], [2860, 1490, 1.05], [770, 405, 0.9], [2250, 390, 0.95], [780, 1830, 0.95], [2250, 1830, 0.95],
-    [2280, 1620, 0.8], [720, 1620, 0.8], [1850, 190, 0.85], [1150, 190, 0.85],
+    [330, 330, 1.35], [760, 240, 1.05], [1260, 260, 1.15], [1740, 250, 1.0], [2660, 250, 1.05], [3140, 260, 1.15], [3640, 240, 1.05], [4070, 330, 1.35],
+    [270, 780, 1.1], [280, 1250, 1.0], [300, 1850, 1.05], [280, 2320, 1.15], [330, 2820, 1.3], [770, 2930, 1.05],
+    [4130, 780, 1.1], [4120, 1250, 1.0], [4100, 1850, 1.05], [4120, 2320, 1.15], [4070, 2820, 1.3], [3630, 2930, 1.05],
+    [1630, 2620, 1.2], [2760, 2620, 1.2], [1420, 400, 0.95], [2980, 400, 0.95], [1000, 2230, 0.9], [3390, 2230, 0.9],
+    [1000, 380, 1.0], [3390, 380, 1.0], [1000, 2900, 1.0], [3390, 2900, 1.0], [1880, 2260, 0.85], [2520, 2260, 0.85],
   ];
   trees.forEach(function (t, i) { obstacles.push({ type: 'tree', x: t[0], y: t[1], r: 34 * t[2], scale: t[2], seed: i + server.id * 13 }); });
-  const rocks = [[900, 300, 0.9], [2100, 280, 0.9], [930, 1950, 1.0], [2080, 1960, 0.9], [280, 510, 0.8], [2730, 1710, 0.85], [2400, 1030, 0.8], [600, 1030, 0.8]];
+  const rocks = [[880, 620, 0.95], [3520, 620, 0.95], [880, 2450, 1.0], [3520, 2450, 0.95], [520, 1560, 0.85], [3880, 1560, 0.85], [1780, 2260, 0.8], [2620, 2260, 0.8], [1500, 1420, 0.7], [2900, 1420, 0.7]];
   rocks.forEach(function (r) { obstacles.push({ type: 'rock', x: r[0], y: r[1], r: 26 * r[2], scale: r[2] }); });
-  const bushes = [[1100, 1560, 0.95], [1900, 1560, 0.95], [1200, 440, 0.85], [1800, 440, 0.85], [700, 950, 0.95], [2300, 950, 0.95], [700, 1290, 0.9], [2300, 1320, 0.95], [420, 800, 0.85], [2600, 800, 0.85], [850, 1600, 0.8], [2150, 1600, 0.8]];
+  const bushes = [[1450, 1060, 0.9], [2950, 1060, 0.9], [1450, 2140, 0.9], [2950, 2140, 0.9], [1040, 1200, 0.9], [3360, 1200, 0.9], [1040, 2000, 0.9], [3360, 2000, 0.9], [1620, 960, 0.8], [2780, 960, 0.8], [1050, 900, 0.8], [3350, 900, 0.8], [1050, 2300, 0.8], [3350, 2300, 0.8], [1700, 350, 0.85], [2700, 350, 0.85], [1750, 2920, 0.85], [2650, 2920, 0.85]];
   bushes.forEach(function (b) { obstacles.push({ type: 'bush', x: b[0], y: b[1], r: 30 * b[2], scale: b[2] }); });
 
   const npcs = [
-    { id: 'acc', kind: 'shop', x: 580, y: 600, name: '가야 보석상', role: '악세사리 상점', roleShort: '악세사리', color: '#a96bff', stall: '#7b4bd6', robe: '#8e5cf0', hair: '#2e2450' },
-    { id: 'pot', kind: 'shop', x: 540, y: 1620, name: '초롱 약초방', role: '물약 상점', roleShort: '물약', color: '#ff9a3c', stall: '#e07a24', robe: '#ff9d4a', hair: '#5a2e12' },
-    { id: 'pet', kind: 'shop', x: 2420, y: 600, name: '도담의 알 부화장', role: '펫 상점', roleShort: '펫', color: '#ff6fa5', stall: '#e0508a', robe: '#ff7fb2', hair: '#4a2038' },
-    { id: 'quest', kind: 'quest', x: 2420, y: 1620, name: '수련장 안내원 강산', role: '퀘스트 · 전직 안내', roleShort: '퀘스트', color: '#3fa9f5', stall: '#2f7fd0', robe: '#4b9bf0', hair: '#1e3a5a' },
-    { id: 'guide', kind: 'guide', x: 1500, y: 1660, name: '촌장 순덕', role: '수련광장 길잡이', roleShort: '길잡이', color: '#5bbf6a', stall: '#3f9e57', robe: '#6cc47a', hair: '#cfcfcf' },
+    { id: 'acc', kind: 'shop', x: 1120, y: 900, name: '가야 보석상', role: '악세사리 상점', roleShort: '악세사리', color: '#a96bff', stall: '#7b4bd6', robe: '#8e5cf0', hair: '#2e2450' },
+    { id: 'pot', kind: 'shop', x: 1120, y: 2300, name: '초롱 약초방', role: '물약 상점', roleShort: '물약', color: '#ff9a3c', stall: '#e07a24', robe: '#ff9d4a', hair: '#5a2e12' },
+    { id: 'pet', kind: 'shop', x: 3280, y: 900, name: '도담의 알 부화장', role: '펫 상점', roleShort: '펫', color: '#ff6fa5', stall: '#e0508a', robe: '#ff7fb2', hair: '#4a2038' },
+    { id: 'quest', kind: 'quest', x: 3280, y: 2300, name: '수련장 안내원 강산', role: '퀘스트 · 전직 안내', roleShort: '퀘스트', color: '#3fa9f5', stall: '#2f7fd0', robe: '#4b9bf0', hair: '#1e3a5a' },
+    { id: 'guide', kind: 'guide', x: 2200, y: 2360, name: '촌장 순덕', role: '수련광장 길잡이', roleShort: '길잡이', color: '#5bbf6a', stall: '#3f9e57', robe: '#6cc47a', hair: '#cfcfcf' },
   ];
   npcs.forEach(function (n) { obstacles.push({ type: 'npc', x: n.x, y: n.y + 6, r: 34 }); });
 
   const portals = [
-    { id: 'normal', x: 1500, y: 150, to: 'normal', label: '안개 들판', sub: '일반 사냥터', color: '#57d06a' },
-    { id: 'elite', x: 2870, y: 1100, to: 'elite', label: '봉황 골목', sub: '엘리트 사냥터', color: '#ff8a3c' },
-    { id: 'boss', x: 130, y: 1100, to: 'boss', label: '수로왕릉 제단', sub: '보스 · 김수로왕', color: '#a35bff' },
-    { id: 'pvp', x: 1500, y: 2070, to: 'pvp', label: '온라인 아레나', sub: 'PVP 대전', color: '#ff4f8a' },
-    { id: 'final', x: 560, y: 1980, to: 'final', label: '김해구산중학교', sub: '최종 보스 · 극악', color: '#ff3b3b' },
+    { id: 'normal', x: 2200, y: 190, to: 'normal', label: '안개 들판', sub: '일반 사냥터', color: '#57d06a' },
+    { id: 'elite', x: 4230, y: 1600, to: 'elite', label: '봉황 골목', sub: '엘리트 사냥터 · Lv.15', color: '#ff8a3c' },
+    { id: 'boss', x: 170, y: 1600, to: 'boss', label: '수로왕릉 제단', sub: '보스 · Lv.30', color: '#a35bff' },
+    { id: 'pvp', x: 2200, y: 3010, to: 'pvp', label: '온라인 아레나', sub: 'PVP 1v1 매칭', color: '#ff4f8a' },
+    { id: 'final', x: 760, y: 2910, to: 'final', label: '김해구산중학교', sub: '최종 보스 · Lv.80', color: '#ff3b3b' },
   ];
 
   const dummies = [
-    { uid: 'd1', x: 1280, y: 1000 }, { uid: 'd2', x: 1720, y: 1000 },
-    { uid: 'd3', x: 1280, y: 1280 }, { uid: 'd4', x: 1720, y: 1280 },
+    { uid: 'd1', x: 1900, y: 1420 }, { uid: 'd2', x: 2500, y: 1420 },
+    { uid: 'd3', x: 1900, y: 1780 }, { uid: 'd4', x: 2500, y: 1780 },
   ].map(function (d) { return Object.assign({ wobble: 0, flash: 0, hp: 1, maxHp: 1, resetT: 0, pop: 0 }, d); });
 
   const flowers = [];
-  for (let i = 0; i < 190; i++) {
+  for (let i = 0; i < 280; i++) {
     const fx = 60 + rnd() * (WORLD_W - 120), fy = 60 + rnd() * (WORLD_H - 120);
-    if (fx > 980 && fx < 2020 && fy > 620 && fy < 1500) continue;
+    if (fx > 1380 && fx < 3020 && fy > 1020 && fy < 2180) continue;
+    if (fx > 2060 && fx < 2340 && fy > 120) continue;
     flowers.push({ x: fx, y: fy, c: ['#ffd0e0', '#fff5a0', '#ffffff', '#ff9ac0', '#c9b8ff'][Math.floor(rnd() * 5)], s: 0.7 + rnd() * 0.6 });
   }
   const tufts = [];
-  for (let i = 0; i < 520; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
+  for (let i = 0; i < 820; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
 
   return {
     key: 'safe', kind: 'safe', serverId: server.id, name: z.name, subtitle: z.subtitle, w: WORLD_W, h: WORLD_H, theme: z,
     obstacles: obstacles, npcs: npcs, portals: portals, dummies: dummies, flowers: flowers, tufts: tufts,
-    ponds: [{ x: 1120, y: 1940, rx: 140, ry: 58 }, { x: 1880, y: 1940, rx: 140, ry: 58 }],
-    trainingRect: { x: 1000, y: 640, w: 1000, h: 840 }, playerSpawn: { x: 1500, y: 1100 }, arena: ARENA,
+    ponds: [{ x: 1520, y: 2830, rx: 170, ry: 66 }, { x: 2880, y: 2830, rx: 170, ry: 66 }],
+    trainingRect: { x: 1560, y: 1120, w: 1280, h: 960 }, playerSpawn: { x: 2200, y: 1600 }, arena: ARENA,
   };
 }
 
@@ -1136,52 +1173,53 @@ function buildHuntZone(server, kind) {
   let playerSpawn, portals, bossSpawn = null;
   const cx = ARENA.x, cy = ARENA.y;
   if (kind === 'boss') {
-    playerSpawn = { x: cx, y: 1900 };
-    portals = [{ id: 'back', x: cx, y: 2060, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }];
-    bossSpawn = { x: cx, y: 830 };
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + Math.PI / 10;
-      const px = cx + Math.cos(a) * 800, py = cy + Math.sin(a) * 560;
-      if (py > 1640 && Math.abs(px - cx) < 200) continue;
+    playerSpawn = { x: cx, y: WORLD_H - 300 };
+    portals = [{ id: 'back', x: cx, y: WORLD_H - 140, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }];
+    bossSpawn = { x: cx, y: 860 };
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
+      const px = cx + Math.cos(a) * 1080, py = cy + Math.sin(a) * 760;
+      if (py > 2440 && Math.abs(px - cx) < 280) continue;
       obstacles.push({ type: 'pillar', x: px, y: py, r: 36 }); props.push({ type: 'pillar', x: px, y: py });
     }
-    for (let i = 0; i < 120; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: '#7df2d0', s: 0.6 });
+    for (let i = 0; i < 190; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: '#7df2d0', s: 0.6 });
   } else {
     const isElite = kind === 'elite';
-    playerSpawn = { x: cx, y: 1850 };
-    portals = [{ id: 'back', x: cx, y: 2060, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }];
-    const treeN = isElite ? 34 : 26;
+    playerSpawn = { x: cx, y: WORLD_H - 310 };
+    portals = [{ id: 'back', x: cx, y: WORLD_H - 140, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }];
+    const treeN = isElite ? 54 : 42;
     let tries = 0;
-    while (obstacles.filter(function (o) { return o.type === 'tree'; }).length < treeN && tries < 500) {
+    while (obstacles.filter(function (o) { return o.type === 'tree'; }).length < treeN && tries < 800) {
       tries++;
-      const tx = 110 + rnd() * (WORLD_W - 220), ty = 130 + rnd() * (WORLD_H - 420);
+      const tx = 110 + rnd() * (WORLD_W - 220), ty = 130 + rnd() * (WORLD_H - 520);
       if (Math.hypot(tx - cx, ty - cy) < 360) continue;
-      if (Math.abs(tx - cx) < 200 && ty > 1550) continue;
+      if (Math.abs(tx - cx) < 240 && ty > WORLD_H - 620) continue;
       if (obstacles.some(function (o) { return Math.hypot(o.x - tx, o.y - ty) < 160; })) continue;
       const sc = 0.85 + rnd() * 0.55;
       obstacles.push({ type: 'tree', x: tx, y: ty, r: 32 * sc, scale: sc, seed: Math.floor(rnd() * 1000) });
     }
-    for (let i = 0; i < 14; i++) {
-      const rx = 150 + rnd() * (WORLD_W - 300), ry = 160 + rnd() * (WORLD_H - 440);
+    for (let i = 0; i < 22; i++) {
+      const rx = 150 + rnd() * (WORLD_W - 300), ry = 160 + rnd() * (WORLD_H - 560);
       if (obstacles.some(function (o) { return Math.hypot(o.x - rx, o.y - ry) < 140; })) continue;
       obstacles.push({ type: 'rock', x: rx, y: ry, r: 28, scale: 0.7 + rnd() * 0.5 });
     }
-    for (let i = 0; i < 22; i++) {
-      const bx = 150 + rnd() * (WORLD_W - 300), by = 160 + rnd() * (WORLD_H - 440);
+    for (let i = 0; i < 34; i++) {
+      const bx = 150 + rnd() * (WORLD_W - 300), by = 160 + rnd() * (WORLD_H - 560);
       if (obstacles.some(function (o) { return Math.hypot(o.x - bx, o.y - by) < 110; })) continue;
       obstacles.push({ type: 'bush', x: bx, y: by, r: 28, scale: 0.8 + rnd() * 0.35 });
     }
-    for (let i = 0; i < 46; i++) {
-      const sx = 150 + rnd() * (WORLD_W - 300), sy = 150 + rnd() * (WORLD_H - 560);
-      if (Math.abs(sx - cx) < 160 && sy > 1600) continue;
-      if (obstacles.some(function (o) { return o.type !== 'bush' && Math.hypot(o.x - sx, o.y - sy) < 90; })) continue;
+    const spawnN = isElite ? 84 : 124;
+    for (let i = 0; i < spawnN * 3 && spawns.length < spawnN; i++) {
+      const sx = 130 + rnd() * (WORLD_W - 260), sy = 140 + rnd() * (WORLD_H - 640);
+      if (Math.abs(sx - cx) < 220 && sy > WORLD_H - 640) continue;
+      if (obstacles.some(function (o) { return o.type !== 'bush' && Math.hypot(o.x - sx, o.y - sy) < 84; })) continue;
       spawns.push({ x: sx, y: sy });
     }
     const fc = ['#ffd0e0', '#fff5a0', '#ffffff', '#ff9ac0'];
-    for (let i = 0; i < 130; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: fc[Math.floor(rnd() * fc.length)], s: 0.7 + rnd() * 0.6 });
+    for (let i = 0; i < 210; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: fc[Math.floor(rnd() * fc.length)], s: 0.7 + rnd() * 0.6 });
   }
   const tufts = [];
-  for (let i = 0; i < 480; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
+  for (let i = 0; i < 780; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
   return {
     key: kind, kind: kind, serverId: server.id, name: th.name,
     subtitle: kind === 'normal' ? '일반 사냥터' : kind === 'elite' ? '엘리트 사냥터' : '보스 사냥터',
@@ -1197,38 +1235,40 @@ function buildFinalZone(server) {
   const obstacles = [], props = [], tufts = [];
   const cx = ARENA.x, cy = ARENA.y;
   // school building (decor prop at top, collision approximated by row of pillars)
-  props.push({ type: 'school', x: cx, y: 420, w: 1500, h: 470 });
-  obstacles.push({ type: 'pillar', x: cx - 520, y: 560, r: 46 }, { type: 'pillar', x: cx + 520, y: 560, r: 46 });
+  props.push({ type: 'school', x: cx, y: 560, w: 2000, h: 540 });
+  obstacles.push({ type: 'pillar', x: cx - 700, y: 740, r: 46 }, { type: 'pillar', x: cx + 700, y: 740, r: 46 });
   // desks / benches around arena
-  [[900, 760], [2100, 760], [900, 1480], [2100, 1480]].forEach(function (d, i) { props.push({ type: 'desk', x: d[0], y: d[1], i: i }); });
+  [[1180, 1080], [3220, 1080], [1180, 2180], [3220, 2180]].forEach(function (d, i) { props.push({ type: 'desk', x: d[0], y: d[1], i: i }); });
   // fence posts & trees along edge
-  for (let i = 0; i < 26; i++) {
-    const tx = 140 + rnd() * (WORLD_W - 280), ty = 700 + rnd() * (WORLD_H - 900);
-    if (Math.abs(tx - cx) < 950 || Math.abs(ty - cy) < 760) continue;
+  for (let i = 0; i < 40; i++) {
+    const tx = 140 + rnd() * (WORLD_W - 280), ty = 900 + rnd() * (WORLD_H - 1150);
+    if (Math.abs(tx - cx) < 1150 && Math.abs(ty - cy) < 900) continue;
     if (obstacles.some(function (o) { return Math.hypot(o.x - tx, o.y - ty) < 150; })) continue;
     const sc = 0.8 + rnd() * 0.4;
     obstacles.push({ type: 'tree', x: tx, y: ty, r: 32 * sc, scale: sc, seed: Math.floor(rnd() * 1000) });
   }
-  for (let i = 0; i < 320; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.6 + rnd() * 0.7, seed: rnd() });
+  for (let i = 0; i < 520; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.6 + rnd() * 0.7, seed: rnd() });
   return {
-    key: 'final', kind: 'final', serverId: server.id, name: '김해구산중학교', subtitle: '최종 결전지 · 극악 (Extreme)',
+    key: 'final', kind: 'final', serverId: server.id, name: '김해구산중학교', subtitle: '최종 결전지 · 극악 (Lv.80+)',
     w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts,
-    portals: [{ id: 'back', x: cx, y: 2060, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
-    playerSpawn: { x: cx, y: 1900 }, bossSpawn: { x: cx, y: 700 }, spawns: [], arena: { x: cx, y: 1050, rx: 900, ry: 640 },
-    school: { x: cx, y: 430, w: 1500, h: 480 }, final: true,
+    portals: [{ id: 'back', x: cx, y: WORLD_H - 140, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
+    playerSpawn: { x: cx, y: WORLD_H - 320 }, bossSpawn: { x: cx, y: 1000 }, spawns: [], arena: { x: cx, y: cy, rx: 1100, ry: 800 },
+    school: { x: cx, y: 560, w: 2000, h: 540 }, final: true,
   };
 }
 
 function buildPvpZone(server) {
   const th = PVP_THEME;
+  const rnd = seededRand(700 + server.id);
   const obstacles = [], tufts = [];
   const cx = ARENA.x, cy = ARENA.y;
-  [[880, 620], [2120, 620], [880, 1580], [2120, 1580]].forEach(function (p) { obstacles.push({ type: 'pillar', x: p[0], y: p[1], r: 38 }); });
+  [[1400, 980], [3000, 980], [1400, 2220], [3000, 2220]].forEach(function (p) { obstacles.push({ type: 'pillar', x: p[0], y: p[1], r: 38 }); });
+  for (let i = 0; i < 320; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.6 + rnd() * 0.7, seed: rnd() });
   return {
-    key: 'pvp', kind: 'pvp', serverId: server.id, name: '온라인 아레나', subtitle: 'PVP 대전 · ' + server.title + ' ' + server.name,
+    key: 'pvp', kind: 'pvp', serverId: server.id, name: '온라인 아레나', subtitle: '실시간 1v1 PVP · ' + server.title + ' ' + server.name,
     w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: [], flowers: [], tufts: tufts,
-    portals: [{ id: 'back', x: cx, y: 2060, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
-    playerSpawn: { x: cx, y: 1620 }, bossSpawn: { x: cx, y: 700 }, spawns: [], arena: { x: cx, y: cy, rx: 900, ry: 640 }, pvp: true,
+    portals: [{ id: 'back', x: cx, y: WORLD_H - 140, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
+    playerSpawn: { x: cx - 360, y: cy + 40 }, bossSpawn: { x: cx + 360, y: cy + 40 }, spawns: [], arena: { x: cx, y: cy, rx: 1100, ry: 800 }, pvp: true,
   };
 }
 
@@ -1257,37 +1297,22 @@ const PVP_TIERS = [
 ];
 function pvpTier(rating) { let t = PVP_TIERS[0]; PVP_TIERS.forEach(function (x) { if (rating >= x.min) t = x; }); return t; }
 
-const CHALLENGERS = [
-  { name: '구산동의 검호', title: '들판의 지배자', nodeId: 'sword.magicLord', color: '#b06bff' },
-  { name: '삼계동 번개술사', title: '벚꽃길의 마도사', nodeId: 'mage.archmage.grandSage', color: '#6fd6ff' },
-  { name: '내외동 철벽', title: '시장길의 방패', nodeId: 'tank.ironKnight.steelFortress', color: '#8ea9ff' },
-  { name: '봉황대 권법가', title: '질풍의 주먹', nodeId: 'fighter.martial.fistKing', color: '#ffc84a' },
-  { name: '구지봉의 성기사', title: '황금 성광', nodeId: 'sword.paladin.holyKnight', color: '#ffd24a' },
-  { name: '야간 자습 감독관', title: '구산중의 전설', nodeId: 'healer.battleSage.holyWarrior', color: '#ff8c5a' },
-  { name: '가야의 후예', title: '금관의 수호자', nodeId: 'tank.guardian.fortressKeeper', color: '#58d68d' },
-  { name: '수련장 선배', title: '초월의 경지', nodeId: 'fighter.berserker.bloodWarrior', color: '#ff2d55' },
-  { name: '들판의 총잡이', title: '황금 탄환', nodeId: 'gunner.musketeer.sniperKing', color: '#ffe066' },
-  { name: '바람의 궁수', title: '숲의 저격수', nodeId: 'archer.ranger.divineArcher', color: '#7dffb0' },
-  { name: '한밤의 암살자', title: '그림자 칼날', nodeId: 'assassin.shadow.shadowLord', color: '#9b59ff' },
-  { name: '폭풍의 창기사', title: '용창의 주인', nodeId: 'lancer.dragoon.dragonEmperor', color: '#5fd0ff' },
-  { name: '대정령 소환사', title: '정령계의 왕', nodeId: 'summoner.elementalist.spiritKing', color: '#5ff0e0' },
-  { name: '폭격의 해적', title: '함포의 달인', nodeId: 'cannon.cannonMaster.admiral', color: '#ffd24a' },
-  { name: '전설의 음유시인', title: '전장의 노래', nodeId: 'bard.sorcerer.grandMusician', color: '#ff8ac0' },
-];
+/* v8: AI 챌린저 전부 제거 — PVP는 실제 Firebase 플레이어끼리만 매칭됩니다. */
 
 /* NPC guide dialogues */
 const GUIDE_LINES = [
   '어서 오게! 여기는 누구나 안전한 <b>김해 수련광장</b>일세. 몬스터는 절대 들어오지 못하지.',
   '가운데 <b>허수아비</b>를 때려 보게. 때릴수록 <b>누적 데미지</b>와 <b>DPS</b>가 올라간다네!',
-  '포탈은 다섯 갈래라네. 일반 · 엘리트 · 보스(<b>수로왕릉 제단</b>) · <b>온라인 아레나(PVP)</b> · <b>김해구산중학교</b> 최종 결전지!',
+  '포탈은 다섯 갈래라네. 일반 · 엘리트(Lv.15) · 보스 <b>수로왕릉 제단</b>(Lv.30) · <b>온라인 아레나(PVP)</b> · <b>김해구산중학교</b>(Lv.80) 최종 결전지!',
+  '포탈 위에 올라서면 바로 이동되지 않고 <b>입장하기</b> 버튼이 나타난다네. 지도(M)를 열면 <b>텔레포트</b>로 바로 이동할 수도 있지!',
   '<b>전직</b>은 Lv.20, 40, 60에 가능하고 최고 레벨은 <b>Lv.300</b>이라네. 안내원 강산이에게 물어보게!',
   '서버를 바꿔도 자네의 레벨 · 골드 · 장비 · 펫 · PVP 전적은 그대로 유지된다네. 마음 편히 다녀오게.',
 ];
 
 const ADVICE_TIPS = [
-  'Tip: 물약 버튼을 누르면 HP 물약을 바로 마실 수 있어요.',
-  'Tip: 구르기 버튼을 누르면 잠깐 무적! 보스 공격을 피할 수 있어요.',
-  'Tip: 설정에서 화면 모드(자동/세로/가로)와 BGM·효과음·이펙트 강도를 바꿀 수 있어요.',
-  'Tip: 지도(M)를 열면 포탈 · NPC · 보스 위치를 한눈에 볼 수 있어요.',
-  'Tip: 온라인 아레나에서 챌린저를 이기면 랭크 점수와 보상을 얻어요!',
+  'Tip: 물약 버튼(1)을 누르면 HP 물약을 바로 마실 수 있어요.',
+  'Tip: 구르기 버튼(D)을 누르면 잠깐 무적! 보스 공격을 피할 수 있어요.',
+  'Tip: 설정에서 화면 모드와 데미지 표시, 그래픽 품질을 바꿀 수 있어요.',
+  'Tip: 지도(M)에서 텔레포트로 원하는 구역으로 바로 이동할 수 있어요.',
+  'Tip: PVP 플레이는 실제 접속 중인 다른 플레이어와 1v1 매칭! 기다리는 동안 지오메트릭스 미니게임을 즐겨 보세요!',
 ];

@@ -1460,3 +1460,203 @@ body.rot-landscape #chatBar.chat-bar { width: min(440px, 62%); }
 body.rot-landscape #bossBar { width: min(330px, 34%); }
 body.rot-landscape #screenTitle.title-screen, body.rot-landscape #screenLogin.login-screen,
 body.rot-landscape #screenCreate, body.rot-landscape #screenServer { padding: 5px; }
+
+/* ======================================================================
+   v8 — 실시간 1v1 PVP · 지오메트릭스 대기 미니게임 · 포탈 입장하기 ·
+   퀘스트 다시받기 · 텔레포트 · 데미지 표시/품질 설정
+   ====================================================================== */
+.quest-again-btn {
+  margin-top: 6px; width: 100%; padding: 6px 8px; border-radius: 10px;
+  border: 2.5px solid #16122a; background: linear-gradient(180deg, #fff3a0, #ffb020 55%, #e07a10);
+  color: #4a2400; font-weight: 900; font-size: 12px; box-shadow: 0 3px 0 #16122a;
+  animation: pulseBtn 1.15s infinite; cursor: pointer; letter-spacing: -0.3px;
+}
+.quest-again-btn.hidden { display: none; }
+.quest-again-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #16122a; }
+
+.portal-prompt {
+  position: absolute; z-index: 40; transform: translate(-50%, -100%);
+  display: flex; align-items: center; gap: 8px; padding: 8px 15px 8px 11px;
+  border-radius: 16px; border: 3px solid #16122a; cursor: pointer;
+  background: linear-gradient(180deg, #fffbe0, #ffd24a 55%, #ff9a1a);
+  color: #3a1e00; box-shadow: 0 5px 0 #16122a, 0 0 24px rgba(255, 210, 80, 0.75);
+  animation: portalPop 0.22s ease-out, pulseBtn 1.2s 0.3s infinite;
+  max-width: min(360px, 86vw); text-align: left; font-family: inherit;
+}
+.portal-prompt.hidden { display: none; }
+.portal-prompt .pp-ico { font-size: 22px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.25)); animation: portalSpin 2.4s linear infinite; }
+.portal-prompt .pp-txt { display: flex; flex-direction: column; line-height: 1.12; }
+.portal-prompt .pp-txt b { font-size: 16px; font-weight: 900; }
+.portal-prompt .pp-txt small { font-size: 11px; font-weight: 800; color: #6a3a10; }
+.portal-prompt.locked { background: linear-gradient(180deg, #e8e0f0, #b8a8c8 55%, #8a789c); color: #2a2038; box-shadow: 0 5px 0 #16122a; animation: none; }
+.portal-prompt.locked .pp-ico { animation: none; }
+@keyframes portalPop { from { transform: translate(-50%, -80%) scale(0.6); opacity: 0; } to { transform: translate(-50%, -100%) scale(1); opacity: 1; } }
+@keyframes portalSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.pvp-exit-btn {
+  position: absolute; z-index: 45; top: 92px; right: 10px; padding: 9px 16px; border-radius: 14px;
+  border: 3px solid #16122a; background: linear-gradient(180deg, #ffb0b8, #ff4f6a 55%, #b81f3a);
+  color: #fff; font-weight: 900; font-size: 14px; text-shadow: 0 2px 0 rgba(0,0,0,.35);
+  box-shadow: 0 4px 0 #16122a, 0 0 18px rgba(255, 80, 110, 0.6); cursor: pointer;
+}
+.pvp-exit-btn.hidden { display: none; }
+.pvp-exit-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #16122a; }
+
+.pvp-wait {
+  position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
+  padding: 10px; background: radial-gradient(circle at 50% 35%, rgba(46, 28, 92, 0.88), rgba(6, 4, 18, 0.94));
+  backdrop-filter: blur(3px); touch-action: none;
+}
+.pvp-wait.hidden { display: none; }
+.pw-card {
+  width: min(760px, 96%); max-height: 96%; overflow-y: auto; border-radius: 22px; padding: 14px 16px;
+  background: linear-gradient(180deg, #2a2058 0%, #171034 55%, #0e0a22 100%);
+  border: 3px solid #ffd24a; box-shadow: 0 0 0 3px #16122a, 0 18px 50px rgba(0,0,0,.65), 0 0 40px rgba(255, 120, 190, 0.35);
+  color: #fff; font-family: inherit;
+}
+.pw-head { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 900; color: #ffe9a0; text-shadow: 0 2px 0 #000; flex-wrap: wrap; }
+.pw-spin { width: 18px; height: 18px; border-radius: 50%; border: 3px solid rgba(255,255,255,.25); border-top-color: #ff6fa5; animation: portalSpin 0.8s linear infinite; display: inline-block; }
+.pw-server { margin-left: auto; font-size: 12px; color: #c9b8ff; font-weight: 800; }
+.pw-status { margin: 6px 0 8px; font-size: 12.5px; color: #d8d0ff; font-weight: 700; line-height: 1.4; }
+.pw-geo-wrap { position: relative; border-radius: 16px; overflow: hidden; border: 3px solid #16122a; box-shadow: inset 0 0 30px rgba(0,0,0,.6); background: #0a0820; }
+#geoCanvas { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; max-height: 46vh; touch-action: none; }
+.pw-geo-score { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; align-items: center; gap: 10px; pointer-events: none; font-weight: 900; text-shadow: 0 2px 0 #000; }
+.pw-geo-score .pw-geo-tag { font-size: 12px; letter-spacing: 1.5px; color: #9ff3ff; }
+.pw-geo-score b { font-size: 24px; color: #ffe066; margin-left: auto; }
+.pw-geo-score #geoBest { font-size: 12px; color: #c9b8ff; }
+.pw-geo-hint { position: absolute; bottom: 7px; left: 0; right: 0; text-align: center; font-size: 11.5px; font-weight: 800; color: rgba(255,255,255,.72); text-shadow: 0 2px 0 #000; pointer-events: none; }
+.pw-foot { display: flex; justify-content: center; margin-top: 10px; }
+.pw-foot .big-btn { min-width: 200px; }
+
+.pvp-result {
+  position: fixed; inset: 0; z-index: 112; display: flex; align-items: center; justify-content: center;
+  padding: 12px; background: rgba(6, 4, 18, 0.72); backdrop-filter: blur(3px);
+}
+.pvp-result.hidden { display: none; }
+.pr-card {
+  width: min(430px, 94%); border-radius: 22px; padding: 20px 18px; text-align: center;
+  background: linear-gradient(180deg, #2c225e 0%, #150f30 100%);
+  border: 3px solid #ffd24a; box-shadow: 0 0 0 3px #16122a, 0 16px 44px rgba(0,0,0,.65), 0 0 34px rgba(255,210,80,.4);
+  color: #fff;
+}
+.pr-title { font-size: 34px; font-weight: 900; color: #ffe066; text-shadow: 0 3px 0 #000, 0 0 22px rgba(255,210,80,.8); }
+.pr-title.lose { color: #ff8a9a; text-shadow: 0 3px 0 #000, 0 0 22px rgba(255,80,110,.7); }
+.pr-sub { margin: 10px 0 16px; font-size: 14px; font-weight: 800; color: #e6dcff; line-height: 1.5; }
+
+.quality-row { display: flex; gap: 5px; flex: 1; }
+.quality-row .q-btn { flex: 1; padding: 7px 4px; font-size: 12px; }
+#btnDmg.off { filter: grayscale(0.8) brightness(0.8); opacity: 0.75; }
+
+@media (orientation: portrait) {
+  .pvp-exit-btn { top: auto; bottom: 168px; right: 10px; }
+}
+body.landscape-ui.compact-h .pvp-wait { padding: 4px; }
+body.landscape-ui.compact-h .pw-card { width: min(700px, 97%); padding: 6px 10px; border-radius: 16px; }
+body.landscape-ui.compact-h .pw-head { font-size: 14px; }
+body.landscape-ui.compact-h .pw-status { margin: 2px 0 4px; font-size: 11px; }
+body.landscape-ui.compact-h #geoCanvas { max-height: 56vh; }
+body.landscape-ui.compact-h .pw-foot { margin-top: 5px; }
+body.landscape-ui.compact-h .pw-foot .big-btn { padding: 7px 14px; font-size: 12.5px; min-width: 160px; }
+body.landscape-ui.compact-h .pr-title { font-size: 24px; }
+body.landscape-ui.compact-h .pr-card { padding: 12px; }
+body.landscape-ui.compact-h .portal-prompt { padding: 5px 11px 5px 8px; }
+body.landscape-ui.compact-h .portal-prompt .pp-txt b { font-size: 13px; }
+body.landscape-ui.compact-h .pvp-exit-btn { top: 62px; font-size: 12px; padding: 6px 11px; }
+body.rot-landscape .pvp-wait, body.rot-landscape .pvp-result { position: absolute; inset: 0; width: var(--lvw, 100%); height: var(--lvh, 100%); }
+
+/* ======================================================================
+   v8.1 — 세로/가로(rot-landscape 포함) 모든 모달 · 관리자 패널 · 버튼 그리드
+   완벽한 세로(overflow-y) + 가로(overflow-x) 터치 스크롤 보장
+   ====================================================================== */
+.modal .panel, .pvp-wait .pw-card, .pvp-result .pr-card {
+  overflow-x: auto !important; overflow-y: auto !important;
+  touch-action: pan-x pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+  overscroll-behavior: contain; scrollbar-width: thin;
+}
+.modal .modal-scroll, .modal .char-body, .modal .bag-body, .modal .set-body, .modal .map-body,
+.modal .pvp-head, .modal .adv-cards, .modal .quest-list, .modal .pet-grid, .modal .egg-odds,
+.modal .item-list, .modal #shopList, .modal #petGrid, .modal #advCards, .modal #questList,
+.modal #pvpRankList, .modal .rank-list, .modal .help-list, .modal .help-tips,
+.modal #serverCards, .modal #serverModalCards, .modal .create-left, .modal .create-right,
+.modal .form-body, .modal .admin-body, .modal .admin-grid, .modal .admin-sec,
+.modal .admin-player-list, .modal .admin-gift-grid, .modal .admin-server-list,
+.modal .admin-gift-card, .modal #spRows, .modal .quest-list, .modal .stat-grid,
+.modal .admin-gift-head, .modal .admin-players-head, .modal .admin-filter,
+.modal .server-cards, .modal .equip-slots, .modal .acc-list, .modal .potion-list,
+.modal .layout-presets, .modal .orient-row, .modal .quality-row, .modal .sp-head {
+  -webkit-overflow-scrolling: touch !important;
+  touch-action: pan-x pan-y !important;
+  overscroll-behavior: contain;
+}
+/* 본문 요소는 세로 스크롤, 넘치는 가로 콘텐츠(목록·그리드·탭·버튼 행)는 가로 스크롤 */
+.modal .modal-scroll, .modal .char-body, .modal .bag-body, .modal .set-body, .modal .map-body,
+.modal .admin-body, .modal .pvp-head, .modal .quest-list, .modal .item-list,
+.modal .adv-cards, .modal .pet-grid, .modal .egg-odds, .modal #pvpRankList, .modal .help-list,
+.modal .help-tips, .modal .create-right, .modal .form-body, .modal #serverModalCards, .modal #serverCards {
+  overflow-y: auto !important; overflow-x: auto !important;
+}
+.modal .admin-grid, .modal .admin-gift-grid, .modal .admin-player-list, .modal .admin-server-list,
+.modal .admin-filter, .modal .layout-presets, .modal .orient-row, .modal .quality-row,
+.modal .admin-inp-group, .modal #spRows, .modal .stat-grid, .modal .equip-slots {
+  overflow-x: auto !important; overflow-y: auto !important;
+}
+/* 관리자 패널 스크롤 영역 (세로·가로 모두) */
+#modalAdmin .admin-body { max-height: min(80vh, calc(var(--lvh, 100vh) * 0.84)); padding: 10px 12px 18px; }
+#modalAdmin .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; align-items: start; }
+#modalAdmin .admin-sec { min-width: 0; }
+#modalAdmin .admin-player-list { max-height: 240px; min-height: 74px; overflow-y: auto !important; overflow-x: auto !important; padding-right: 4px; }
+#modalAdmin .admin-gift-grid { max-height: 54vh; overflow-y: auto !important; overflow-x: auto !important; padding-bottom: 4px; }
+#modalAdmin .admin-filter { display: flex; flex-wrap: nowrap; gap: 5px; overflow-x: auto !important; padding-bottom: 3px; }
+#modalAdmin .admin-filter .admin-tab, #modalAdmin .admin-filter .admin-btn { flex: 0 0 auto; }
+#modalAdmin .admin-inp-group { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto !important; }
+#modalAdmin .admin-row { min-width: 0; }
+#modalAdmin .admin-select { max-width: 100%; }
+#modalAdmin .admin-sec.server-sec, #modalAdmin .players-sec, #modalAdmin .gift-sec { overflow-y: auto !important; overflow-x: auto !important; }
+#modalAdmin .panel-head { position: sticky; top: 0; z-index: 5; }
+#modalAdmin .admin-btn, #modalAdmin .admin-tab, #modalAdmin .admin-select, #modalAdmin .admin-inp-group input, #modalAdmin .admin-row input { touch-action: manipulation; }
+/* 모든 모달 헤더/푸터 고정으로 본문 스크롤 영역 확보 */
+.modal .panel-head { position: sticky; top: 0; z-index: 4; }
+.modal .panel-foot { position: sticky; bottom: 0; z-index: 3; }
+/* 모바일 스크롤바 가시성 */
+.modal-scroll::-webkit-scrollbar, .modal .panel::-webkit-scrollbar, #modalAdmin .admin-body::-webkit-scrollbar,
+#modalAdmin .admin-player-list::-webkit-scrollbar, #modalAdmin .admin-gift-grid::-webkit-scrollbar { width: 7px; height: 7px; }
+.modal-scroll::-webkit-scrollbar-thumb, .modal .panel::-webkit-scrollbar-thumb, #modalAdmin .admin-body::-webkit-scrollbar-thumb,
+#modalAdmin .admin-player-list::-webkit-scrollbar-thumb, #modalAdmin .admin-gift-grid::-webkit-scrollbar-thumb { background: rgba(120, 90, 160, .6); border-radius: 4px; }
+/* rot-landscape: 회전 가로에서도 모달·오버레이 스크롤 동작 */
+body.rot-landscape .modal, body.rot-landscape .pvp-wait, body.rot-landscape .pvp-result { touch-action: pan-x pan-y !important; overflow: hidden; }
+body.rot-landscape .modal .panel, body.rot-landscape .pw-card, body.rot-landscape .pr-card {
+  touch-action: pan-x pan-y !important; -webkit-overflow-scrolling: touch !important;
+  max-height: calc(var(--lvh, 100vh) * 0.92) !important;
+}
+body.rot-landscape #modalAdmin .admin-body { max-height: calc(var(--lvh, 100vh) * 0.74) !important; }
+body.rot-landscape #modalAdmin .admin-player-list { max-height: calc(var(--lvh, 100vh) * 0.42) !important; }
+body.rot-landscape #modalAdmin .admin-gift-grid { max-height: calc(var(--lvh, 100vh) * 0.46) !important; }
+body.landscape-ui.compact-h .modal .panel, body.landscape-ui.compact-h .pw-card { max-height: 94%; }
+body.landscape-ui.compact-h #modalAdmin .admin-body { max-height: 72%; }
+
+/* v8 SP +1/+10/+100 버튼 */
+.sp-btns { display: flex; gap: 3px; flex: 0 0 auto; }
+.sp-btn.s10 { background: linear-gradient(180deg, #ffe066, #ffab1a); color: #4a2400; font-size: 11px; padding: 0 6px; width: auto; min-width: 30px; }
+.sp-btn.s100 { background: linear-gradient(180deg, #ff9ac0, #e8458a); color: #fff; font-size: 11px; padding: 0 6px; width: auto; min-width: 38px; }
+.sp-row .sp-name { min-width: 48px; }
+.sp-row .sp-desc { flex: 1 1 auto; min-width: 0; }
+.quest-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.quest-actions .small-btn { padding: 6px 12px; border-radius: 10px; border: 2.5px solid #16122a; font-weight: 900; font-size: 12px; box-shadow: 0 2px 0 #16122a; }
+.quest-actions .small-btn.primary { background: linear-gradient(180deg, #ffe98a, #ffab1a); color: #4a2a00; }
+.quest-actions .small-btn.danger { background: linear-gradient(180deg, #ffb0b8, #ff4f6a); color: #fff; }
+.quest-card .qc-tag { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #e8458a; color: #fff; vertical-align: middle; }
+.map-zone { position: relative; }
+.map-tp-btn { margin-top: 5px; padding: 6px 12px; border-radius: 10px; border: 2.5px solid #16122a; background: linear-gradient(180deg, #b8f0ff, #4bb8ff); color: #06304a; font-weight: 900; font-size: 12px; box-shadow: 0 2px 0 #16122a; cursor: pointer; }
+.map-tp-btn.off { background: linear-gradient(180deg, #e6e0ee, #b8aec8); color: #4a4058; box-shadow: 0 2px 0 #7a7088; }
+.map-zone .map-tp-btn { display: block; }
+
+/* v8.2 — 관리자 패널: 내부 그리드가 찌그러지지 않고 admin-body 전체가 매끄럽게 세로 스크롤 */
+#modalAdmin .admin-body > * { flex: 0 0 auto; }
+#modalAdmin .admin-grid { overflow: visible !important; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)) !important; }
+#modalAdmin .admin-sec { overflow: visible !important; }
+#modalAdmin .admin-sec .admin-server-list { max-height: 240px; overflow-y: auto !important; overflow-x: auto !important; }
+#modalAdmin .admin-gift-grid { display: grid; gap: 8px; }
+#modalAdmin .admin-player-list { max-height: 260px; }
+#modalAdmin .admin-body { overflow-y: auto !important; overflow-x: auto !important; max-height: min(80vh, calc(var(--lvh, 100vh) * 0.84)); }
+body.rot-landscape #modalAdmin .admin-body { max-height: calc(var(--lvh, 100vh) * 0.76) !important; }

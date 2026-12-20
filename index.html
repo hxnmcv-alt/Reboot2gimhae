@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141226">
-  <meta name="description" content="리부트 김해: 각성 v7 — 초고퀄 비주얼 & 진짜 온라인 멀티플레이 액션 RPG. 12개 직업, Lv.300, 실시간 접속자·플레이어 동기화, 기기 간 계정, 관리자 패널, 모바일 가로모드, PVP 온라인 아레나, 김수로왕·김해구산중학교 최종 보스!">
-  <title>리부트 김해: 각성 v7 — 초고퀄 온라인 액션 RPG</title>
-  <link rel="stylesheet" href="style.css?v=8">
+  <meta name="description" content="리부트 김해: 각성 v8 — 초고퀄 비주얼 & 실시간 온라인 1v1 PVP 액션 RPG. 12개 직업, 지오메트릭스 대기 미니게임, 더 넓아진 김해 월드, 텔레포트, 퀘스트 다시받기, 포탈 입장하기, 60fps 최적화, 김수로왕·김해구산중학교 최종 보스!">
+  <title>리부트 김해: 각성 v8 — 실시간 1v1 PVP 온라인 액션 RPG</title>
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body data-screen="title" data-orient="portrait">
   <canvas id="game" aria-label="리부트 김해: 각성 게임 화면"></canvas>
@@ -31,6 +31,7 @@
         <div id="questTrackDesc"></div>
         <div class="q-bar"><div id="questTrackFill"></div></div>
         <div id="questTrackProg"></div>
+        <button type="button" id="questAgainBtn" class="quest-again-btn hidden">🔄 퀘스트 다시받기</button>
       </div>
       <div id="buffStrip"></div>
     </div>
@@ -48,6 +49,7 @@
       </div>
       <div class="hud-quick-row">
         <button type="button" class="menu-btn round" id="btnSound" title="소리 켜기/끄기">🔊</button>
+        <button type="button" class="menu-btn round" id="btnDmg" title="데미지 표시 켜기/끄기">🔢</button>
         <button type="button" class="menu-btn round" id="btnChat" title="채팅 (T)">💬</button>
         <button type="button" class="menu-btn round wide" id="btnOrient" title="세로/가로 모드 전환">◫ 가로</button>
         <button type="button" class="menu-btn round wide admin-btn hidden" id="btnAdmin" title="관리자 패널 (특별 계정 전용)">⚙️ 관리자</button>
@@ -65,6 +67,8 @@
     <div id="arenaHud" class="hidden">
       <span id="arenaTier" class="arena-tier">실버</span><span id="arenaRating">★ 1000</span><span id="arenaRecord">0승 0패</span>
     </div>
+    <button type="button" id="pvpExitBtn" class="pvp-exit-btn hidden">🚪 PVP 나가기</button>
+    <button type="button" id="portalPrompt" class="portal-prompt hidden"><span class="pp-ico">🌀</span><span class="pp-txt"><b id="ppLabel">입장하기</b><small id="ppSub"></small></span></button>
 
     <div id="toastWrap"></div>
     <div id="giftBanner" class="gift-banner hidden" role="status" aria-live="polite">
@@ -134,12 +138,12 @@
     <div class="title-rays" aria-hidden="true"></div>
     <div class="title-inner">
       <div class="title-crown" aria-hidden="true">✦ ⚜ ✦</div>
-      <div class="title-badge">👑 초고퀄 액션 RPG · v7 리버스 업데이트</div>
+      <div class="title-badge">👑 초고퀄 액션 RPG · v8 실시간 1v1 PVP 업데이트</div>
       <h1 class="logo"><span class="l1">리부트</span> <span class="l2">김해</span><em class="l3">각성</em></h1>
       <div class="title-rule" aria-hidden="true"><i></i>✦<i></i></div>
       <p class="title-sub">학번 계정으로 어느 기기에서든 이어서 플레이! 같은 서버의 실제 플레이어와 함께 즐기는 실시간 액션 RPG!</p>
       <div class="title-feats">
-        <span>🌐 실시간 멀티플레이</span><span>⚔ 초고퀄 전투 VFX</span><span>🎯 12개 직업</span><span>🌟 최고 Lv.300</span><span>📱 가로모드 완벽 지원</span><span>🏟 PVP 아레나</span><span>🏫 구산중 최종 보스</span>
+        <span>🌐 실시간 멀티플레이</span><span>⚔ 1v1 온라인 PVP</span><span>🕹 지오메트릭스 미니게임</span><span>🎯 12개 직업</span><span>🌟 최고 Lv.300</span><span>🗺 텔레포트</span><span>🏫 구산중 최종 보스</span>
       </div>
       <div class="title-btns-card">
         <div class="title-btns">
@@ -332,6 +336,14 @@
         <div class="set-sub">✨ 이펙트 효과</div>
         <div class="set-row"><label for="setFx">이펙트 켜기/끄기</label><label class="switch"><input id="setFx" type="checkbox" checked><span class="slider"></span></label><span id="setFxVal">100%</span></div>
         <div class="set-row"><label for="setFxLevel">이펙트 강도</label><input id="setFxLevel" type="range" min="0" max="100" value="100"><span class="muted">화면 흔들림·파티클·발광</span></div>
+        <div class="set-sub">🔢 데미지 표시 · 그래픽 품질</div>
+        <div class="set-row"><label for="setDmgNum">데미지 숫자 표시</label><label class="switch"><input id="setDmgNum" type="checkbox" checked><span class="slider"></span></label><span id="setDmgNumVal">켜짐</span></div>
+        <div class="set-row"><label>그래픽 품질</label><div class="quality-row" id="qualityRow">
+          <button type="button" class="orient-btn q-btn" data-quality="high">높음</button>
+          <button type="button" class="orient-btn q-btn" data-quality="medium">보통</button>
+          <button type="button" class="orient-btn q-btn" data-quality="low">낮음</button>
+        </div></div>
+        <p class="set-note">데미지 숫자를 끄면 화면이 더 깔끔하고 빨라져요. 품질 '낮음'은 발광·그림자 효과를 줄여 저사양 기기에서도 부드럽게 동작합니다.</p>
         <div class="set-sub">📱 화면 모드</div>
         <div class="orient-row">
           <button type="button" class="orient-btn" data-orient="auto">🔄 자동</button>
@@ -383,18 +395,18 @@
         <div class="pvp-tier-wrap"><span id="pvpTierBadge" class="pvp-tier-badge">실버</span><span id="pvpRating" class="pvp-rating">★ 1000</span></div>
         <div id="pvpStats" class="stat-grid pvp-stats"></div>
       </div>
-      <p class="pvp-desc">아레나에 입장하면 실시간으로 챌린저가 등장해 대전합니다. 승리하면 랭크 점수와 골드·경험치를 얻고, 패배하면 랭크 점수가 조금 내려갑니다. <b>PVP 상대는 아레나에서만 등장</b>합니다.</p>
-      <h3 class="sec-title">아레나 랭킹</h3>
+      <p class="pvp-desc"><b>PVP 플레이</b>를 누르면 실시간 대기열에 입장해 <b>실제 접속 중인 다른 플레이어</b>와 1v1 매칭됩니다. 기다리는 동안 <b>지오메트릭스</b> 미니게임을 즐겨 보세요! 승리하면 랭크 점수와 골드·경험치를 얻고, 패배하면 랭크 점수가 조금 내려갑니다. (AI 상대 없음 — 실제 플레이어 전용)</p>
+      <h3 class="sec-title">실시간 온라인 랭킹</h3>
       <div id="pvpRankList" class="rank-list modal-scroll"></div>
       <p id="pvpServerInfo" class="pvp-server"></p>
-      <div class="panel-foot"><button type="button" id="btnPvpEnter" class="big-btn primary">⚔ 아레나 입장</button><button type="button" class="big-btn ghost" data-close="modalPvp">닫기</button></div>
+      <div class="panel-foot"><button type="button" id="btnPvpEnter" class="big-btn primary">⚔ PVP 플레이 (실시간 1v1 매칭)</button><button type="button" class="big-btn ghost" data-close="modalPvp">닫기</button></div>
     </div>
   </div>
 
   <!-- ============================== 관리자 패널 (v7 · 특별 계정 전용) ============================== -->
   <div id="modalAdmin" class="modal hidden">
     <div class="panel wide admin-panel">
-      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v7</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
+      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v8</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
       <div class="admin-body modal-scroll">
         <div class="admin-grid">
           <section class="admin-sec self-sec">
@@ -485,6 +497,27 @@
     </div>
   </div>
 
+  <!-- ============================== v8: PVP 실시간 매칭 대기 (지오메트릭스 미니게임) ============================== -->
+  <div id="pvpWait" class="pvp-wait hidden">
+    <div class="pw-card">
+      <div class="pw-head"><span class="pw-spin"></span><b>실시간 1v1 상대를 찾는 중…</b><span id="pwServer" class="pw-server"></span></div>
+      <div id="pwStatus" class="pw-status">대기열에 입장했습니다. 다른 플레이어가 PVP 플레이를 누르면 바로 매칭됩니다!</div>
+      <div class="pw-geo-wrap">
+        <canvas id="geoCanvas" width="720" height="360"></canvas>
+        <div class="pw-geo-score"><span class="pw-geo-tag">GEOMETRICS</span><b id="geoScore">0</b><span id="geoBest">최고 0</span></div>
+        <div class="pw-geo-hint">탭 / 클릭 / Space 로 점프! 장애물을 피하세요</div>
+      </div>
+      <div class="pw-foot"><button type="button" id="btnPvpLeaveWait" class="big-btn ghost">🚪 PVP 나가기</button></div>
+    </div>
+  </div>
+  <div id="pvpResult" class="pvp-result hidden">
+    <div class="pr-card">
+      <div id="prTitle" class="pr-title">승리!</div>
+      <div id="prSub" class="pr-sub"></div>
+      <button type="button" id="btnPvpResultExit" class="big-btn primary">🚪 수련광장으로 나가기</button>
+    </div>
+  </div>
+
   <!-- ============================== 도움말 ============================== -->
   <div id="modalHelp" class="modal hidden">
     <div class="panel">
@@ -520,14 +553,14 @@
     <div class="splash-ring r3"></div>
     <div id="splashParticles" class="splash-particles"></div>
     <div class="splash-logo"><span class="sl1">리부트</span> <span class="sl2">김해</span><em>각성</em></div>
-    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v7 ✦</div>
+    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v8 ✦</div>
     <div class="splash-skip">화면을 탭하면 건너뛰기</div>
   </div>
 
-  <script src="js/data.js?v=8"></script>
-  <script src="js/accounts.js?v=8"></script>
-  <script src="js/audio.js?v=8"></script>
-  <script src="js/render.js?v=8"></script>
-  <script src="js/game.js?v=8"></script>
+  <script src="js/data.js?v=9"></script>
+  <script src="js/accounts.js?v=9"></script>
+  <script src="js/audio.js?v=9"></script>
+  <script src="js/render.js?v=9"></script>
+  <script src="js/game.js?v=9"></script>
 </body>
 </html>
