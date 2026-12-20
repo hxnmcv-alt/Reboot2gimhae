@@ -1949,3 +1949,61 @@ body.landscape-ui.compact-h .auto-pot-chip b { font-size: 9px; padding: 1px 5px;
 .it-delta .down { color: #c22a3a; background: #fde8eb; border: 1.5px solid #f0a8b2; border-radius: 7px; padding: 1px 6px; white-space: nowrap; }
 .it-delta .eq-now { color: #6a5a8a; background: #f1ecfb; border: 1.5px solid #d6cbf0; border-radius: 7px; padding: 1px 6px; white-space: nowrap; }
 .set-row label.switch { min-width: 0; width: 46px; flex: 0 0 46px; }
+
+/* =========================================================================
+   v8.4 — 퀘스트 완료 골드 글로우 · MP 부족 버튼 섬광 · 부활 무적 칩
+   ========================================================================= */
+#questTracker { pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: border-color 0.2s, filter 0.2s; }
+#questTracker.done {
+  border-color: #ffe066 !important;
+  animation: questDonePulse 1.05s ease-in-out infinite;
+}
+#questTracker.done::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 246, 180, 0.55) 48%, transparent 66%);
+  background-size: 240% 100%; background-repeat: no-repeat;
+  animation: questDoneSheen 1.7s linear infinite; mix-blend-mode: screen;
+}
+#questTracker.justdone { animation: questJustDone 0.72s cubic-bezier(.2, 1.6, .5, 1) !important; }
+@keyframes questDonePulse {
+  0%, 100% { box-shadow: 0 0 0 2.5px #ffd24a, 0 0 14px rgba(255, 200, 60, 0.55), 0 4px 0 rgba(0, 0, 0, 0.55), inset 0 0 16px rgba(255, 214, 90, 0.20); }
+  50% { box-shadow: 0 0 0 3.5px #fff3a0, 0 0 30px rgba(255, 216, 90, 0.98), 0 4px 0 rgba(0, 0, 0, 0.55), inset 0 0 28px rgba(255, 226, 120, 0.44); }
+}
+@keyframes questDoneSheen { 0% { background-position: 120% 0; } 100% { background-position: -140% 0; } }
+@keyframes questJustDone { 0% { transform: scale(0.9); filter: brightness(1.7); } 55% { transform: scale(1.07); filter: brightness(1.35); } 100% { transform: scale(1); filter: brightness(1); } }
+.quest-cue {
+  margin-top: 4px; padding: 3px 8px; border-radius: 9px; text-align: center;
+  background: linear-gradient(180deg, #fff3a0, #ffb020); color: #4a2a00;
+  border: 2px solid #16122a; font-size: 11px; font-weight: 900; line-height: 1.2;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 210, 74, 0.75);
+  animation: questCueBlink 0.85s ease-in-out infinite;
+}
+.quest-cue.hidden { display: none !important; }
+@keyframes questCueBlink { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.06); filter: brightness(1.25); } }
+.buff-chip.grace { background: linear-gradient(180deg, #fff3a0, #f0a81a); color: #4a2a00; }
+
+/* MP 부족 터치 피드백 — 스킬 버튼이 파랗게 번쩍이며 버튼 위에 'MP 부족' 알약 말풍선이 뜬다 */
+.abtn.mpflash { animation: mpFlashBlue 0.55s ease-out; }
+.skill-notice {
+  position: absolute; z-index: 40; transform: translate(-50%, -100%);
+  padding: 4px 11px; border-radius: 12px; white-space: nowrap; pointer-events: none;
+  background: linear-gradient(180deg, #c4ecff, #3f9bff); color: #06224a;
+  border: 2.5px solid #0b1a3a; font-size: 13px; font-weight: 900; line-height: 1.15;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), 0 0 20px rgba(100, 190, 255, 0.95);
+  animation: skillNoticePop 0.78s ease-out forwards;
+}
+.skill-notice.cd { background: linear-gradient(180deg, #ffe9a8, #ffb020); color: #4a2a00; border-color: #3a1e00; box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), 0 0 16px rgba(255, 200, 80, 0.8); }
+.skill-notice.hidden { display: none !important; }
+@keyframes skillNoticePop {
+  0% { opacity: 0; transform: translate(-50%, -60%) scale(0.6); }
+  18% { opacity: 1; transform: translate(-50%, -100%) scale(1.12); }
+  60% { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -132%) scale(0.96); }
+}
+@keyframes mpFlashBlue {
+  0%, 42% { box-shadow: 0 0 0 3px #8fd8ff, 0 0 24px 12px rgba(90, 180, 255, 0.98), inset 0 0 0 28px rgba(130, 205, 255, 0.75); filter: brightness(1.75) saturate(1.5) hue-rotate(-12deg); }
+  100% { box-shadow: 0 0 0 2.5px #ffcf3f, 0 0 0 0 rgba(90, 180, 255, 0), inset 0 0 0 0 rgba(130, 205, 255, 0); filter: brightness(1); }
+}
+.abtn.cdfail { animation: cdFailShake 0.3s ease-out; }
+@keyframes cdFailShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 55% { transform: translateX(4px); } 80% { transform: translateX(-2px); } }
+.abtn.lockflash { animation: mpFlashBlue 0.48s ease-out; }

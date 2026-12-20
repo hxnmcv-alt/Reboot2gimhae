@@ -20,8 +20,8 @@ const SFX = (function () {
       if (!AC) return false;
       ctx = new AC();
       master = ctx.createGain(); master.gain.value = enabled ? 1 : 0; master.connect(ctx.destination);
-      bgmBus = ctx.createGain(); bgmBus.gain.value = bgmVol * 0.55; bgmBus.connect(master);
-      sfxBus = ctx.createGain(); sfxBus.gain.value = sfxVol * 0.9; sfxBus.connect(master);
+      bgmBus = ctx.createGain(); bgmBus.gain.value = bgmVol * 0.62; bgmBus.connect(master);
+      sfxBus = ctx.createGain(); sfxBus.gain.value = sfxVol * 0.82; sfxBus.connect(master);
       return true;
     } catch (e) { return false; }
   }
@@ -75,8 +75,11 @@ const SFX = (function () {
     setVolumes: function (b, s) {
       if (typeof b === 'number') bgmVol = Math.max(0, Math.min(1, b));
       if (typeof s === 'number') sfxVol = Math.max(0, Math.min(1, s));
-      if (bgmBus) bgmBus.gain.value = bgmVol * 0.55;
-      if (sfxBus) sfxBus.gain.value = sfxVol * 0.9;
+      if (bgmBus) bgmBus.gain.value = bgmVol * 0.62;
+      if (sfxBus) sfxBus.gain.value = sfxVol * 0.82;
+    },
+    getState: function () {
+      return { hasCtx: !!ctx, state: ctx ? ctx.state : 'none', bgmOn: bgmOn, track: currentTrack, bgmVol: bgmVol, sfxVol: sfxVol, enabled: enabled, bgmGain: bgmBus ? Math.round(bgmBus.gain.value * 100) / 100 : null, sfxGain: sfxBus ? Math.round(sfxBus.gain.value * 100) / 100 : null, masterGain: master ? master.gain.value : null };
     },
     getVolumes: function () { return { bgm: bgmVol, sfx: sfxVol }; },
     _stats: stats,

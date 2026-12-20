@@ -27,6 +27,8 @@ const CFG = {
   VIEW_H: 600,
   TILE: 64,
   EGG_ANIM_MS: 1250,
+  REVIVE_INVULN: 1.8, // v8.4: 부활 직후 무적 시간(초) — 보스·엘리트 구역 즉사 방지
+  PET_ASSIST_CD: 1.9, // v8.4: 펫 지원 공격 기본 쿨다운(초)
   WORLD_W: 4400,
   WORLD_H: 3200,
 };

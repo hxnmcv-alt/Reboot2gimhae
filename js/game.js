@@ -24,7 +24,7 @@
     serverId: 1, zoneKind: 'safe', zone: null, player: null,
     buffs: { atk: { v: 0, until: 0 }, spd: { v: 0, until: 0 } },
     enemies: [], dummies: [], effects: [], popups: [], particles: [], orbs: [], shots: [], pending: [], rings: [], decals: [], loot: [],
-    pet: { x: 0, y: 0, dir: 1, def: null },
+    pet: { x: 0, y: 0, dir: 1, def: null, hopT: 0, spd: 0, assistCd: 0, assistT: 0 },
     time: 0, cam: null, shake: 0, flash: 0, hitStop: 0,
     portalDwell: 0, portalCooldown: 0, activePortal: null, nearPortal: null,
     pvpMatch: null, pvpQueue: { active: false, joinedAt: 0, busy: false, lastPoll: 0 },
@@ -40,7 +40,7 @@
     idChecked: { id: '', name: '', ok: false },
     pvpTimer: 0, pvpState: 'idle', pvpNotice: '', pvpBannerT: 0,
     pvpRemote: [], pvpSyncSig: '', pvpSyncT: 0, pvpResultOpen: false,
-    lastSkill: null, lastAttackT: 0, chat: { open: false, bubble: null },
+    lastSkill: null, lastAttackT: 0, lastSkillDeny: null, skillDenyCount: 0, petAssistCount: 0, lastPetAssist: 0, chat: { open: false, bubble: null },
     fanfare: null,
     layoutEditing: null, layoutEditItems: null, ctrlScale: 1, joyR: 52, joyKnobMax: 42, splashDone: false, tutCache: '',
     serverConfig: {}, serverConfigAt: 0, serverConfigBusy: false, serverConfigDirtyUntil: 0, serverCloseNoticed: false,
@@ -379,13 +379,16 @@
   /* ============================================================= AUDIO */
   let audioUnlocked = false;
   function unlockAudio() {
-    if (audioUnlocked) return; audioUnlocked = true;
-    SFX.unlock();
+    const first = !audioUnlocked; audioUnlocked = true;
+    try { SFX.unlock(); } catch (e) { /* ignore */ }
+    if (!first) return;
     applyAudioSettings();
     if (G.acc) SFX.setEnabled(G.acc.sound !== false);
     SFX.bgmStart();
   }
   window.addEventListener('pointerdown', unlockAudio, { once: false });
+  window.addEventListener('touchstart', unlockAudio, { once: false, passive: true });
+  window.addEventListener('click', unlockAudio, { once: false });
   window.addEventListener('keydown', unlockAudio, { once: false });
 
   /* ============================================================ SCREENS */
@@ -1004,6 +1007,7 @@
     }
     G.pet.def = (acc.pet && PET_BY_ID[acc.pet]) ? PET_BY_ID[acc.pet] : null;
     G.pet.x = p.x - 46; G.pet.y = p.y + 4; G.pet.dir = 1;
+    G.pet.hopT = 0; G.pet.spd = 0; G.pet.assistCd = 0; G.pet.assistT = 0;
     G.cam = null;
     $('bossBar').classList.toggle('hidden', !(kind === 'boss' || kind === 'final'));
     if (kind === 'pvp') { $('bossBar').classList.remove('hidden'); }
@@ -1902,7 +1906,7 @@
     const acc = G.acc; const q = QUEST_BY_ID[acc.quest.activeId];
     if (!q || q.type !== type) return;
     const before = acc.quest.prog; acc.quest.prog = Math.min(q.goal, before + amount);
-    if (before < q.goal && acc.quest.prog >= q.goal) { toast('📜 퀘스트 완료! <b>' + q.title + '</b> — 수련장 안내원에게 보고하거나 HUD의 다시받기 버튼을 누르세요!', 'gold', 3000); SFX.buy(); saveAcc(); }
+    if (before < q.goal && acc.quest.prog >= q.goal) { toast('📜 퀘스트 완료! <b>' + q.title + '</b> — 왼쪽 HUD의 <b>✨ 완료! 눌러서 보상</b>을 누르거나 안내원에게 보고하세요!', 'gold', 3000); SFX.buy(); saveAcc(); }
   }
   function claimQuest() {
     const acc = G.acc; const q = QUEST_BY_ID[acc.quest.activeId];
@@ -1997,14 +2001,35 @@
     }
     saveAcc(); return true;
   }
+  
+  /* v8.4: 스킬 버튼 거부 피드백 — MP 부족 시 파란 섬광, 쿨다운 중에는 짧은 흔들림 */
+  function skillDenyPulse(slot, reason) {
+    const btn = $(slot === 'q' ? 'btnQ' : slot === 'w' ? 'btnW' : 'btnE');
+    if (btn) {
+      const cls = reason === 'mp' ? 'mpflash' : reason === 'cd' ? 'cdfail' : 'lockflash';
+      btn.classList.remove('mpflash', 'cdfail', 'lockflash'); void btn.offsetWidth; btn.classList.add(cls);
+      clearTimeout(btn.__denyT); btn.__denyT = setTimeout(function () { btn.classList.remove('mpflash', 'cdfail', 'lockflash'); }, 650);
+    }
+    /* v8.4: 버튼 위에 떠오르는 짧은 알약 안내 — 다른 버튼에 가려지지 않는다 */
+    const nt = $('skillNotice');
+    if (nt && btn) {
+      nt.textContent = reason === 'mp' ? '💧 MP 부족!' : reason === 'cd' ? '⏳ 쿨다운 중' : '🔒 아직 잠김';
+      nt.classList.toggle('cd', reason !== 'mp');
+      nt.style.left = (btn.offsetLeft + btn.offsetWidth / 2) + 'px';
+      nt.style.top = (btn.offsetTop - 8) + 'px';
+      nt.classList.remove('hidden'); nt.style.animation = 'none'; void nt.offsetWidth; nt.style.animation = '';
+      clearTimeout(nt.__t); nt.__t = setTimeout(function () { nt.classList.add('hidden'); }, 760);
+    }
+    G.lastSkillDeny = { slot: slot, reason: reason, at: Date.now(), time: G.time }; G.skillDenyCount = (G.skillDenyCount || 0) + 1;
+  }
   function castSkill(slot) {
     const p = G.player; const acc = G.acc; const H = G.H;
     if (G.dead || G.modalOpen || G.dialogue) return;
     const idx = slot === 'q' ? 0 : slot === 'w' ? 1 : 2;
     const sk = H.node.skills[idx];
-    if (!sk) { toast('Lv.' + (CFG.ADV_LEVELS[H.node.stage] || 20) + ' 전직 후 해금되는 스킬입니다!', 'bad', 1600); return; }
-    if (p.cds[slot] > 0 || p.dashT > 0) return;
-    if (acc.mp < sk.mp) { toast('MP가 부족합니다! (필요 MP ' + sk.mp + ')', 'bad', 1400); SFX.deny(); return; }
+    if (!sk) { skillDenyPulse(slot, 'locked'); toast('Lv.' + (CFG.ADV_LEVELS[H.node.stage] || 20) + ' 전직 후 해금되는 스킬입니다!', 'bad', 1600); return; }
+    if (p.cds[slot] > 0 || p.dashT > 0) { skillDenyPulse(slot, 'cd'); return; }
+    if (acc.mp < sk.mp) { skillDenyPulse(slot, 'mp'); toast('💧 MP가 부족합니다! (필요 MP ' + sk.mp + ' · 현재 ' + fmtNum(Math.floor(acc.mp)) + ')', 'bad', 1400); SFX.deny(); return; }
     const now = G.time; acc.mp -= sk.mp;
     p.cds[slot] = sk.cd * (now < G.buffs.spd.until ? 0.9 : 1);
     p.attackDur = 0.26; p.attackAnim = 0.26;
@@ -2317,6 +2342,15 @@
     $('deathFx').classList.add('hidden');
     if (G.zoneKind === 'pvp') { flash(0.6); leavePvpToSafe(true); }
     else { loadZone('safe'); G.player.x = G.zone.playerSpawn.x; G.player.y = G.zone.playerSpawn.y; flash(0.6); toast('💫 김해 수련광장에서 다시 일어났습니다. HP가 회복되었어요.', 'good', 2600); }
+    /* v8.4: 부활 직후 1.8초 무적 — 보스·엘리트 구역에서 즉사하지 않도록 */
+    const grace = CFG.REVIVE_INVULN || 1.8;
+    G.player.invulnT = Math.max(G.player.invulnT || 0, grace);
+    G.player.hurtT = 0;
+    G.reviveGraceUntil = G.time + grace; G.reviveCount = (G.reviveCount || 0) + 1;
+    addEffect({ kind: 'ringShock', x: G.player.x, y: G.player.y, r: 20, maxR: 170, color: '#ffe066', width: 30, dur: 0.45, t: 0 });
+    addEffect({ kind: 'spark', x: G.player.x, y: G.player.y - 50, color: '#ffe066', radius: 90, dur: 0.45, seed: Math.random() * 6 });
+    popup(G.player.x, G.player.y - 128, '무적 ' + grace.toFixed(1) + '초!', '#ffe066', 28, false, null, { dur: 1.2, rise: 50 });
+    toast('🛡️ 부활 무적 <b>' + grace.toFixed(1) + '초</b> — 잠시 동안 어떤 공격도 통하지 않아요!', 'good', 2200);
     saveAcc();
   }
 
@@ -2713,6 +2747,19 @@
   }
 
   /* ------------------------------------------------------------ update */
+  /* v8.4: 펫 지원 공격 — 전투 중 근처 적에게 등급색 반짝이는 지원탄을 날린다 */
+  function petAssistStrike(e) {
+    const pd = G.pet.def; if (!pd) return;
+    const tier = PET_TIERS[pd.tier]; const p = G.player;
+    const ang = Math.atan2(e.y - G.pet.y, e.x - G.pet.x);
+    G.pet.dir = Math.cos(ang) >= 0 ? 1 : -1;
+    G.pet.assistT = 0.55; G.pet.assistCd = Math.max(0.9, (CFG.PET_ASSIST_CD || 1.9) - tier.rank * 0.12);
+    G.petAssistCount = (G.petAssistCount || 0) + 1; G.lastPetAssist = G.time;
+    const r = rollDamage(0.30 + tier.rank * 0.06, null);
+    addEffect({ kind: 'petAssist', x: G.pet.x, y: G.pet.y - 30, tx: e.x, ty: e.y - 42 * (e.def.scale || 1), color: tier.color, dur: 0.26, t: 0 });
+    addEffect({ kind: 'spark', x: G.pet.x, y: G.pet.y - 32, color: tier.color, radius: 50, dur: 0.3, seed: Math.random() * 6 });
+    applyHit({ t: e, k: 'enemy' }, r.amount, r.crit, { dir: ang, fxColor: tier.color }, null);
+  }
   function update(dt) {
     const acc = G.acc; const H = G.H; const p = G.player; const now = G.time; const zone = G.zone;
     if (!acc || !H || !zone) return;
@@ -2767,13 +2814,26 @@
     if (G.atkBuffer > 0) { G.atkBuffer -= dt; if (p.attackCd <= 0 && !G.holdAtk) { G.atkBuffer = 0; doAttack(); } }
     if ((G.holdAtk || G.keys[' ']) && p.attackCd <= 0) doAttack();
 
-    // pet follow
+    // pet follow (v8.4: 통통 튀는 추적 + 전투 지원)
     if (G.pet.def) {
-      const tx = p.x - p.dir * 44, ty = p.y - 6;
-      const d = Math.hypot(tx - G.pet.x, ty - G.pet.y);
-      if (d > 320) { G.pet.x = tx; G.pet.y = ty; }
-      else { G.pet.x += (tx - G.pet.x) * Math.min(1, dt * 7); G.pet.y += (ty - G.pet.y) * Math.min(1, dt * 7); }
-      if (Math.abs(G.pet.x - tx) > 2) G.pet.dir = G.pet.x < tx ? 1 : -1;
+      const tx = p.x - p.dir * 46, ty = p.y - 6;
+      const pdx = tx - G.pet.x, pdy = ty - G.pet.y;
+      const d = Math.hypot(pdx, pdy);
+      if (d > 320) { G.pet.x = tx; G.pet.y = ty; G.pet.spd = 0; }
+      else { const k = Math.min(1, dt * 7.5); G.pet.x += pdx * k; G.pet.y += pdy * k; const sp = d / Math.max(0.016, dt); G.pet.spd += (sp - G.pet.spd) * Math.min(1, dt * 6); }
+      if (Math.abs(pdx) > 2) G.pet.dir = pdx > 0 ? 1 : -1;
+      G.pet.hopT += dt * (6.5 + Math.min(8, G.pet.spd * 0.035));
+      if (G.pet.assistCd > 0) G.pet.assistCd = Math.max(0, G.pet.assistCd - dt);
+      if (G.pet.assistT > 0) G.pet.assistT = Math.max(0, G.pet.assistT - dt);
+      if (G.pet.assistCd <= 0 && G.zoneKind !== 'safe' && G.zoneKind !== 'pvp' && G.enemies.length) {
+        let tgt = null, bd = 440;
+        for (let i = 0; i < G.enemies.length; i++) {
+          const en = G.enemies[i]; if (en.hp <= 0 || en.deadT > 0 || en.spawnT > 0.2 || (en.def && en.def.pvp)) continue;
+          const dd = Math.hypot(en.x - p.x, en.y - p.y) - ((en.def && en.def.radius) || 30);
+          if (dd < bd) { bd = dd; tgt = en; }
+        }
+        if (tgt) petAssistStrike(tgt);
+      }
     }
     for (let i = 0; i < G.dummies.length; i++) {
       const dm = G.dummies[i];
@@ -2849,7 +2909,7 @@
     const view = {
       t: G.time, zone: G.zone, focusY: focusY,
       player: { x: p.x, y: p.y, dir: p.dir, moving: p.moving, node: node, stage: node.stage, jechon: node.jechon, attackAnim: p.attackAnim, attackDur: p.attackDur, comboIdx: p.comboIdx, hurtT: p.hurtT, invulnT: p.invulnT, shield: p.shield, name: acc.name, caracal: !!H.caracal, doge: !!H.doge, facing: p.facing },
-      pet: G.pet.def ? { def: G.pet.def, x: G.pet.x, y: G.pet.y, dir: G.pet.dir } : null,
+      pet: G.pet.def ? { def: G.pet.def, x: G.pet.x, y: G.pet.y, dir: G.pet.dir, hopT: G.pet.hopT || 0, energy: clamp((G.pet.spd || 0) / 220, 0, 1), assistT: G.pet.assistT || 0 } : null,
       enemies: G.enemies, dummies: G.dummies, adventurers: Online.adventurers(),
       activePortal: G.activePortal, npcMarkers: computeNpcMarkers(),
       effects: ringFx.length ? G.effects.concat(ringFx) : G.effects, popups: G.popups, particles: G.particles, decals: G.decals, loot: G.loot,
@@ -2940,6 +3000,7 @@
     if (acc.expBuff && Date.now() < acc.expBuff.until) chips.push('<span class="buff-chip exp">⚡ 경험치 +' + Math.round(acc.expBuff.v * 100) + '% · ' + Math.ceil((acc.expBuff.until - Date.now()) / 1000) + '초</span>');
     if ((acc.adminDmgMult || 1) > 1.001) chips.push('<span class="buff-chip admin">⚔ 데미지 ×' + (Math.round(acc.adminDmgMult * 100) / 100) + '</span>');
     if (p.shield > 0) chips.push('<span class="buff-chip shield">🛡 보호막 ' + fmtBig(p.shield) + '</span>');
+    if (p.invulnT > 0.35) chips.push('<span class="buff-chip grace">✨ 부활 무적 ' + p.invulnT.toFixed(1) + '초</span>');
     if (H.caracal) chips.push('<span class="buff-chip caracal">🐱 카라칼 +1000%</span>');
     if (H.doge) chips.push('<span class="buff-chip caracal">🐶 도지 +127%</span>');
     const bh = chips.join(''); const bs = $('buffStrip'); if (bs.__h !== bh) { bs.__h = bh; bs.innerHTML = bh; }
@@ -2948,19 +3009,28 @@
     if (admBtn) { const showAdm = isSpecialAccount(acc); if (admBtn.__show !== showAdm) { admBtn.__show = showAdm; admBtn.classList.toggle('hidden', !showAdm); } }
     const q = QUEST_BY_ID[acc.quest.activeId];
     const againBtn = $('questAgainBtn');
+    const qt = $('questTracker'); const cue = $('questTrackCue');
     if (q) {
       const ready = acc.quest.prog >= q.goal;
       setText($('questTrackName'), q.title); setText($('questTrackDesc'), q.desc);
       setWidth($('questTrackFill'), clamp(acc.quest.prog / q.goal * 100, 0, 100));
       const progTxt = (q.type === 'dummy' ? fmtNum(acc.quest.prog) + ' / ' + fmtNum(q.goal) : acc.quest.prog + ' / ' + q.goal) + (ready ? (q.repeat ? ' · 완료! 다시받기 가능' : ' · 완료! 안내원에게 보고') : '');
-      setText($('questTrackProg'), progTxt); $('questTracker').classList.toggle('done', ready);
+      setText($('questTrackProg'), progTxt);
+      /* v8.4: 완료 시 골드 펄스/글로우 + "✨ 완료! 눌러서 보상" 안내 칩 */
+      if (qt.__done !== ready) {
+        qt.__done = ready; qt.classList.toggle('done', ready);
+        if (ready) { qt.classList.remove('justdone'); void qt.offsetWidth; qt.classList.add('justdone'); clearTimeout(qt.__jdT); qt.__jdT = setTimeout(function () { qt.classList.remove('justdone'); }, 780); }
+        else qt.classList.remove('justdone');
+      }
+      if (cue) { setText(cue, q.repeat ? '✨ 완료! 눌러서 다시받기' : '✨ 완료! 눌러서 보상'); const hideCue = !ready; if (cue.__h !== hideCue) { cue.__h = hideCue; cue.classList.toggle('hidden', hideCue); } }
       if (againBtn) { const showAgain = !!(q.repeat && ready); if (againBtn.__show !== showAgain) { againBtn.__show = showAgain; againBtn.classList.toggle('hidden', !showAgain); } }
     } else {
       setText($('questTrackName'), '퀘스트 없음');
       setText($('questTrackDesc'), '아래 버튼을 눌러 퀘스트를 다시 받아 보세요!');
       setWidth($('questTrackFill'), 0);
       setText($('questTrackProg'), '');
-      $('questTracker').classList.remove('done');
+      if (qt.__done !== false) { qt.__done = false; qt.classList.remove('done', 'justdone'); }
+      if (cue && cue.__h !== true) { cue.__h = true; cue.classList.add('hidden'); }
       if (againBtn) { const canAny = questAvailable().length > 0; if (againBtn.__show !== canAny) { againBtn.__show = canAny; againBtn.classList.toggle('hidden', !canAny); } }
     }
     const ni = nextAdvInfo(); const canAdv = ni && ni.can;
@@ -4078,6 +4148,15 @@
   $('btnPvpResultExit').addEventListener('click', function () { SFX.click(); leavePvpToSafe(); });
   $('portalPrompt').addEventListener('click', function (e) { e.preventDefault(); if (G.nearPortal && !G.dead) { SFX.click(); travelTo(G.nearPortal.to); } });
   $('questAgainBtn').addEventListener('click', function () { SFX.click(); acceptBestQuest(); });
+  /* v8.4: 왼쪽 HUD 퀘스트 카드 탭 — 완료 상태면 즉시 보상 수령, 아니면 퀘스트 모달 열기 */
+  $('questTracker').addEventListener('click', function (e) {
+    if (G.layoutEditing) return;
+    if (e.target && e.target.closest && e.target.closest('#questAgainBtn')) return;
+    const acc = G.acc; if (!acc) return;
+    const q = QUEST_BY_ID[acc.quest.activeId];
+    if (q && acc.quest.prog >= q.goal) { SFX.click(); if (q.repeat) { acceptBestQuest(); } else if (!G.dead) { claimQuest(); } return; }
+    SFX.click(); openQuestModal();
+  });
   $('btnDmg').addEventListener('click', function () {
     G.settings.damageNumbers = G.settings.damageNumbers === false; saveSettings(); renderSettings(); SFX.click();
     toast(G.settings.damageNumbers ? '🔢 데미지 숫자 표시 <b>켜짐</b>' : '🔕 데미지 숫자 표시 <b>꺼짐</b> (화면이 깔끔해집니다)', 'good', 1600);
@@ -4439,7 +4518,7 @@
         screen: G.screen, modal: G.modalOpen, zone: G.zone ? G.zone.kind : null, zoneName: G.zone ? G.zone.name : null, serverId: G.serverId,
         accountId: G.accountId, acc: G.acc, hero: G.H ? { atk: G.H.atk, hpMax: G.H.hpMax, mpMax: G.H.mpMax, crit: G.H.crit, def: G.H.def, spd: G.H.spd, critDmg: G.H.critDmg, caracal: G.H.caracal, doge: G.H.doge, nodeName: G.H.node.name, jechon: G.H.node.jechon, okhwang: G.H.node.okhwang, special: G.H.node.special || null, specialStage: specialStage(G.H.node), skills: G.H.node.skills.map(function (s) { return s.name; }) } : null,
         enemies: G.enemies.length, dummies: G.dummies.length,
-        player: G.player ? { x: Math.round(G.player.x), y: Math.round(G.player.y), hp: G.acc ? Math.round(G.acc.hp) : 0, mp: G.acc ? Math.round(G.acc.mp) : 0 } : null,
+        player: G.player ? { x: Math.round(G.player.x), y: Math.round(G.player.y), hp: G.acc ? Math.round(G.acc.hp) : 0, mp: G.acc ? Math.round(G.acc.mp) : 0, invulnT: Math.round((G.player.invulnT || 0) * 100) / 100, grace: (G.player.invulnT || 0) > 0.35, cds: { q: Math.round((G.player.cds.q || 0) * 100) / 100, w: Math.round((G.player.cds.w || 0) * 100) / 100, e: Math.round((G.player.cds.e || 0) * 100) / 100 } } : null,
         cam: G.cam ? { x: Math.round(G.cam.x), y: Math.round(G.cam.y) } : null, bossSpawn: G.zone && G.zone.bossSpawn ? { x: G.zone.bossSpawn.x, y: G.zone.bossSpawn.y } : null,
         nearNpc: G.nearNpc ? G.nearNpc.id : null, dialogue: !!G.dialogue,
         dummy: { total: G.dummyTotal, dps: Math.round(currentDps()), best: Math.round(G.dummyBest) },
@@ -4453,7 +4532,17 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '8.3.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '8.4.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        petInfo: G.pet && G.pet.def ? { name: G.pet.def.name, id: G.pet.def.id, tier: G.pet.def.tier, x: Math.round(G.pet.x), y: Math.round(G.pet.y), dir: G.pet.dir, hopT: Math.round((G.pet.hopT || 0) * 100) / 100, spd: Math.round(G.pet.spd || 0), assistT: Math.round((G.pet.assistT || 0) * 100) / 100, assistCd: Math.round((G.pet.assistCd || 0) * 100) / 100 } : null,
+        petAssistCount: G.petAssistCount || 0, lastPetAssist: G.lastPetAssist || 0,
+        lastSkillDeny: G.lastSkillDeny || null, skillDenyCount: G.skillDenyCount || 0,
+        skillNotice: (function () { const n = document.getElementById('skillNotice'); return n && !n.classList.contains('hidden') ? n.textContent : ''; })(),
+        reviveCount: G.reviveCount || 0, reviveGraceUntil: G.reviveGraceUntil || 0,
+        questReady: !!(G.acc && QUEST_BY_ID[G.acc.quest.activeId] && G.acc.quest.prog >= QUEST_BY_ID[G.acc.quest.activeId].goal),
+        questCueVisible: !!(document.getElementById('questTrackCue') && !document.getElementById('questTrackCue').classList.contains('hidden')),
+        questCueText: (document.getElementById('questTrackCue') ? document.getElementById('questTrackCue').textContent : ''),
+        questTrackerClasses: document.getElementById('questTracker') ? document.getElementById('questTracker').className : '',
+        audio: SFX.getState ? SFX.getState() : null, audioUnlocked: audioUnlocked,
         nearPortal: G.nearPortal ? { id: G.nearPortal.id, to: G.nearPortal.to, label: G.nearPortal.label, lock: zoneLockReason(G.nearPortal.to) } : null,
         portalPrompt: (function () { const el = document.getElementById('portalPrompt'); return el && !el.classList.contains('hidden') ? { hidden: false, label: document.getElementById('ppLabel').textContent, sub: document.getElementById('ppSub').textContent, left: el.style.left, top: el.style.top } : null; })(),
         questAvailable: (G.acc ? questAvailable().map(function (q) { return q.id; }) : []),
@@ -4494,7 +4583,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '8.3.0',
+    version: '8.4.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
