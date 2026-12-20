@@ -1495,10 +1495,10 @@
     // 발판 그림자
     ctx.fillStyle = 'rgba(0,0,0,0.16)';
     ctx.beginPath();
-    ctx.ellipse(668, 448, 160, 32, 0, 0, Math.PI * 2);
+    ctx.ellipse(668, 436, 160, 32, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(262, 500, 128, 26, 0, 0, Math.PI * 2);
+    ctx.ellipse(262, 488, 128, 26, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // 풀숲 장식
@@ -1668,11 +1668,11 @@
 
     // 영웅
     const heroBlink = nowMs < (b.blinkHeroUntil || 0) && Math.floor(nowMs / 70) % 2 === 0;
-    if (!heroBlink) drawHeroBattle(ctx, 262 + heroDx, 500, time, heroDx * 0.08);
+    if (!heroBlink) drawHeroBattle(ctx, 262 + heroDx, 488, time, heroDx * 0.08);
 
     // 적
     const enemyBlink = nowMs < (b.blinkEnemyUntil || 0) && Math.floor(nowMs / 70) % 2 === 0;
-    const enemyBaseY = 448;
+    const enemyBaseY = 436;
     if (!enemyBlink) {
       drawMonsterSprite(ctx, mon, 668 + enemyDx, enemyBaseY, time, mon.bscale || 2.6);
       // 적 발밑 링
@@ -1686,8 +1686,8 @@
     drawAmbient(ctx, zone.id, time, 'battle');
 
     // FX
-    const enemyAnchor = { x: 668, y: 250 };
-    const heroAnchor = { x: 262, y: 330 };
+    const enemyAnchor = { x: 668, y: 236 };
+    const heroAnchor = { x: 262, y: 322 };
     (b.fx || []).forEach(function (f) {
       const age = (nowMs - f.t0) / f.dur;
       if (age < 0 || age > 1) return;
@@ -1711,7 +1711,7 @@
         ctx.restore();
       } else if (f.type === 'slash') {
         const cx = a.x + (f.side === 'enemy' ? 0 : 0);
-        const cy = f.side === 'enemy' ? 330 : 400;
+        const cy = f.side === 'enemy' ? 318 : 386;
         const len = f.side === 'enemy' ? 150 : 110;
         ctx.save();
         ctx.globalAlpha = 1 - age;

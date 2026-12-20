@@ -966,9 +966,14 @@ body[data-screen="ending"] #controls { display: none; }
 .stat b { display: block; font-size: 16px; color: var(--gold); margin-top: 2px; }
 
 /* 아주 작은 화면 보정 */
+@media (max-width: 470px) {
+  .hud-num { display: none; }
+  .hud-track { width: 64px; }
+  .tb-btn { padding: 5px 7px; font-size: 10.5px; }
+  #battleActions { gap: 0.9cqw; }
+}
 @media (max-width: 380px) {
   .tb-btn { padding: 5px 6px; font-size: 10px; }
-  .hud-track { width: 58px; }
-  .hud-num { display: none; }
-  #battleActions { gap: 0.8cqw; }
+  .hud-track { width: 56px; }
+  #battleActions { gap: 0.7cqw; }
 }
