@@ -6,14 +6,20 @@
 'use strict';
 
 const CFG = {
-  SAVE_KEY: 'reboot_gimhae_awaken_account_v1',
-  MAX_LEVEL: 60,
+  SAVE_KEY: 'reboot_gimhae_awaken_account_v1', // v2 레거시 저장(마이그레이션용)
+  ACCOUNTS_KEY: 'reboot_gimhae_v3_accounts',
+  SETTINGS_KEY: 'reboot_gimhae_v3_settings',
+  FIREBASE_URL: '', // 선택: Firebase Realtime Database URL을 넣으면 계정이 기기 간 자동 동기화됩니다.
+  MAX_LEVEL: 300,
   ADV_LEVELS: [20, 40, 60],
+  JECHON_ADV_LEVELS: [20, 60, 120, 200],
   SP_PER_LEVEL: 3,
   VIEW_W: 960,
   VIEW_H: 600,
   TILE: 64,
   EGG_ANIM_MS: 1250,
+  WORLD_W: 3000,
+  WORLD_H: 2200,
 };
 
 /* ------------------------------------------------------------------ util */
@@ -349,6 +355,91 @@ const JOBS = (function buildJobs() {
 
 const JOB_LIST = JOB_RAW.map(function (l) { return l.id; });
 
+/* =========================================================================
+   제천대성 (천상의 원숭이 왕 · 손오공 모티브) — 4단 초월 특별 직업
+   일반 전직 트리와 별개로 1초월 → 2초월 → 3초월 → 4초월로 각성한다.
+   ========================================================================= */
+function buildJecheon() {
+  const levels = CFG.JECHON_ADV_LEVELS;
+  const raw = [
+    {
+      id: 'jecheon', stage: 0, name: '제천대성', role: '천상의 원숭이 왕',
+      desc: '천상의 원숭이 왕. 여의봉과 근두운으로 천지를 가른다. 초월할수록 금고아·여의봉·불꽃 날개가 각성한다.',
+      color: '#ff8a2a', aura: 'rgba(255,196,80,0.62)', weapon: { kind: 'ruyi', color: '#ff5a2a' },
+      boost: { atk: 1, hp: 1, mp: 1, crit: 0, def: 0, spd: 0 },
+      skills: [
+        sk({ name: '여의봉 강타', type: 'slash', mult: 2.6, range: 205, arc: 1.75, mp: 16, cd: 1.6, color: '#ffd24a', knock: 260, desc: '여의봉을 크게 휘둘러 전방을 후려친다.' }),
+        sk({ name: '근두운 회오리', type: 'spin', mult: 3.4, radius: 215, mp: 24, cd: 4.5, color: '#7ee8ff', desc: '근두운을 타고 회전하며 주변을 쓸어버린다.' }),
+        sk({ name: '천지격파', type: 'aoe', mult: 6.5, radius: 265, range: 480, mp: 40, cd: 10, color: '#ff9a3c', desc: '여의봉을 내리쳐 대지를 폭발시킨다.' }),
+      ],
+    },
+    {
+      id: 'jecheon.t1', stage: 1, name: '제천대성 · 1초월', boost: { atk: 1.35, hp: 1.3, mp: 1.3, crit: 5, def: 6, spd: 0.04 },
+      desc: '빛나는 금고아와 구름 오라가 깨어난다. 여의봉이 금빛으로 타오른다.',
+      color: '#ffb23c', aura: 'rgba(255,220,120,0.72)', weapon: { kind: 'ruyi', color: '#ffb23c' },
+      skills: [
+        sk({ name: '초월·여의봉 일섬', type: 'wave', mult: 3.4, range: 390, arc: 1.2, mp: 18, cd: 1.7, color: '#ffe066', desc: '전방으로 거대한 금빛 여의봉 참격파를 날린다.' }),
+        sk({ name: '초월·근두운 폭풍', type: 'nova', mult: 4.4, radius: 255, mp: 26, cd: 5, color: '#8ff0ff', desc: '구름 폭풍이 주변을 휩쓸어 버린다.' }),
+        sk({ name: '초월·천지개벽', type: 'beam', mult: 7.5, length: 620, width: 104, mp: 42, cd: 10, color: '#ffb23c', desc: '하늘을 가르는 황금 여의봉 빔을 발사한다.' }),
+      ],
+    },
+    {
+      id: 'jecheon.t2', stage: 2, name: '제천대성 · 2초월', boost: { atk: 1.45, hp: 1.35, mp: 1.3, crit: 6, def: 6, spd: 0.05 },
+      desc: '여의봉이 원래 크기로 커지고 황금 갑옷과 구름 날개가 깃든다.',
+      color: '#ffc93c', aura: 'rgba(255,226,120,0.78)', weapon: { kind: 'ruyi', color: '#ffc93c' },
+      skills: [
+        sk({ name: '파천 여의봉', type: 'multi', hits: 4, mult: 1.55, range: 225, arc: 1.85, mp: 18, cd: 1.5, color: '#ffc93c', knock: 200, desc: '여의봉을 4번 연속 휘둘러 전방을 분쇄한다.' }),
+        sk({ name: '만리 근두운', type: 'meteors', mult: 4.2, count: 5, radius: 150, range: 500, mp: 30, cd: 6, color: '#a8f0ff', desc: '근두운 구름덩이가 5곳에 쏟아진다.' }),
+        sk({ name: '천상의 봉격', type: 'beam', mult: 9.5, length: 720, width: 132, hits: 2, mp: 46, cd: 9.5, color: '#ff7a2a', desc: '천상을 두 번 가르는 거대한 여의봉 섬광.' }),
+      ],
+    },
+    {
+      id: 'jecheon.t3', stage: 3, name: '제천대성 · 3초월', boost: { atk: 1.6, hp: 1.45, mp: 1.35, crit: 8, def: 8, spd: 0.06 },
+      desc: '불꽃 왕관과 불꽃 날개가 솟구친다. 모든 스킬이 화염을 두른다.',
+      color: '#ff8a3c', aura: 'rgba(255,150,60,0.82)', weapon: { kind: 'ruyi', color: '#ff7a2a' },
+      skills: [
+        sk({ name: '축지법 연속 봉격', type: 'dashStrike', mult: 5.0, length: 430, width: 124, mp: 22, cd: 1.6, color: '#ff8a3c', desc: '축지법으로 순간 돌진하며 여의봉을 휘두른다.' }),
+        sk({ name: '불꽃 근두운', type: 'nova', mult: 7.0, radius: 305, mp: 32, cd: 5, color: '#ff5c2a', desc: '불꽃 구름이 폭발하며 주변을 태운다.' }),
+        sk({ name: '제천 불꽃 폭풍', type: 'meteors', mult: 6.2, count: 7, radius: 170, range: 540, mp: 48, cd: 9, color: '#ff4a2a', desc: '불꽃 운석 7개가 천지를 불태운다.' }),
+      ],
+    },
+    {
+      id: 'jecheon.t4', stage: 4, name: '제천대성 · 4초월', boost: { atk: 1.9, hp: 1.6, mp: 1.5, crit: 12, def: 10, spd: 0.08 },
+      desc: '제천대성의 궁극 각성. 황금 불꽃 후광과 여섯 날개가 온 하늘을 비춘다.',
+      color: '#fff2a8', aura: 'rgba(255,246,190,0.9)', weapon: { kind: 'ruyi', color: '#fff2a8' },
+      skills: [
+        sk({ name: '대성·여의봉 천지참', type: 'wave', mult: 6.5, range: 540, arc: 1.65, mp: 24, cd: 1.4, color: '#fff2a8', desc: '천지를 가르는 거대한 황금 참격파를 발사한다.' }),
+        sk({ name: '대성·근두운 대폭풍', type: 'nova', mult: 10.0, radius: 390, mp: 36, cd: 4.5, color: '#ffd24a', desc: '거대한 근두운 폭풍이 세상을 뒤덮는다.' }),
+        sk({ name: '대성·제천개벽', type: 'aoe', mult: 18.0, radius: 430, range: 640, mp: 55, cd: 8.5, color: '#fff6d0', desc: '제천대성의 궁극기. 하늘과 땅을 동시에 폭발시킨다.' }),
+      ],
+    },
+  ];
+  raw.forEach(function (r, idx) {
+    const parent = idx === 0 ? null : raw[idx - 1].id;
+    const next = idx < raw.length - 1 ? [raw[idx + 1].id] : [];
+    const node = {
+      id: r.id, lineId: 'jecheon', stage: r.stage, name: r.name, role: r.role, desc: r.desc,
+      color: r.color, aura: r.aura, weapon: r.weapon, base: null,
+      skills: r.skills, boost: r.boost, next: next, parent: parent, depth: idx + 1,
+      pathNames: raw.slice(0, idx + 1).map(function (x) { return x.name.replace('제천대성 · ', ''); }),
+      jechon: idx, special: 'jecheon', advLevel: idx < raw.length - 1 ? levels[idx] : undefined,
+      transcend: idx >= 1,
+    };
+    if (idx === 0) {
+      node.base = { atk: 260000, hp: 2600, mp: 320, crit: 30, def: 31, spd: 1.15, critDmg: 2.1 };
+      node.pathNames = ['제천대성'];
+    }
+    JOBS[r.id] = node;
+  });
+}
+buildJecheon();
+/* 모든 제천대성 노드가 기본 능력치를 공유하도록 역참조 */
+(function () {
+  const base = JOBS['jecheon'].base;
+  for (const k in JOBS) { const n = JOBS[k]; if (n && n.special === 'jecheon') n.base = base; }
+})();
+
+
 /* ---------------------------------------------------------------- items */
 const ACCESSORIES = [
   { id: 'geumgwanRing', name: '가야 금관 반지', slot: 'ring', slotName: '반지', price: 12000, color: '#ffcf3f', icon: 'ring',
@@ -361,10 +452,14 @@ const ACCESSORIES = [
     desc: '봉황대의 기운이 깃든 부적. 방어력과 최대 HP가 오른다.', bonus: { def: 15, hpPct: 8 } },
   { id: 'gujibongBracelet', name: '구지봉 팔찌', slot: 'bracelet', slotName: '팔찌', price: 11000, color: '#b06bff', icon: 'bracelet',
     desc: '구지봉의 바람을 담은 팔찌. 이동 속도와 공격력이 오른다.', bonus: { spdPct: 10, atkPct: 6 } },
+{
+  id: 'caracalAcc', name: '카라칼(플로파) 액세서리', slot: 'special', slotName: '특별', price: 0, color: '#d98a3c', icon: 'caracal', img: 'assets/caracal-acc.png', hidden: true,
+  desc: '욕조에서 기어 나온 카라칼(플로파). 장착하면 작은 카라칼 친구들이 캐릭터 주위를 맴돈다!',
+  bonus: { dmgPct: 1000, defPct: 1000, mpPct: 1000 } },
 ];
 const ACC_BY_ID = {};
 ACCESSORIES.forEach(function (a) { ACC_BY_ID[a.id] = a; });
-const ACC_SLOTS = ['ring', 'necklace', 'earring', 'charm', 'bracelet'];
+const ACC_SLOTS = ['ring', 'necklace', 'earring', 'charm', 'bracelet', 'special'];
 
 const POTIONS = [
   { id: 'hp1', name: '초롱 HP 물약', kind: 'hp', healPct: 0.35, price: 300, color: '#ff5c6c', desc: '최대 HP의 35%를 회복한다.' },
@@ -403,10 +498,11 @@ const PETS = [
   { id: 'quetzal', name: '케찰코아틀루스', tier: 'legend', kind: 'flyer', body: '#2fb88a', belly: '#fff6c8', accent: '#ff5c5c', eye: '#ffd24a', scale: 1.12, wings: true, bonus: { atkPct: 36, hpPct: 8, crit: 10, def: 0, spdPct: 12 }, desc: '하늘을 가르는 깃털 달린 뱀, 케찰코아틀루스.' },
   { id: 'brachio', name: '브라키오사우르스', tier: 'legend', kind: 'dino', body: '#7a9ec9', belly: '#e6f0ff', accent: '#3f5f88', eye: '#fff', scale: 1.16, longNeck: true, bonus: { atkPct: 34, hpPct: 22, crit: 4, def: 12, spdPct: 0 }, desc: '구름을 목으로 만질 듯 거대한 브라키오사우르스.' },
   { id: 'megalodon', name: '메갈로돈', tier: 'legend', kind: 'shark', body: '#556b8a', belly: '#e8f0fa', accent: '#2a3550', eye: '#ff3b5c', scale: 1.14, fin: true, bonus: { atkPct: 42, hpPct: 10, crit: 9, def: 0, spdPct: 6 }, desc: '바다의 공포, 거대 상어 메갈로돈.' },
-  /* ---- 역사 (3) ---- */
-  { id: 'haetae', name: '해태', tier: 'myth', kind: 'mythic', body: '#ffd24a', belly: '#fff4c2', accent: '#e8452a', eye: '#e8452a', scale: 1.05, mane: true, horn: 'single', bonus: { atkPct: 60, hpPct: 25, crit: 10, def: 18, spdPct: 4 }, desc: '불을 먹고 재앙을 막는 수호신수 해태.' },
-  { id: 'azure', name: '청룡', tier: 'myth', kind: 'mythic', body: '#2f9bff', belly: '#c8f0ff', accent: '#ffffff', eye: '#ffe14a', scale: 1.18, horn: 'antler', whiskers: true, bonus: { atkPct: 72, hpPct: 20, crit: 12, def: 10, spdPct: 10 }, desc: '동쪽 하늘을 수호하는 푸른 용, 청룡.' },
-  { id: 'jujak', name: '주작', tier: 'myth', kind: 'phoenix', body: '#ff5a3c', belly: '#ffe14a', accent: '#ffd24a', eye: '#fff', scale: 1.12, wings: true, crest: true, bonus: { atkPct: 68, hpPct: 18, crit: 15, def: 6, spdPct: 12 }, desc: '남쪽 하늘을 불꽃으로 물들이는 주작.' },
+  /* ---- 역사 (4): 사신수 — 청룡 · 주작 · 현무 · 백호 ---- */
+  { id: 'azure', name: '청룡', tier: 'myth', kind: 'mythic', body: '#2f9bff', belly: '#c8f0ff', accent: '#ffffff', eye: '#ffe14a', scale: 1.2, horn: 'antler', whiskers: true, mane: true, bonus: { atkPct: 74, hpPct: 22, crit: 12, def: 10, spdPct: 10 }, desc: '동쪽 하늘을 수호하는 푸른 용, 청룡.' },
+  { id: 'jujak', name: '주작', tier: 'myth', kind: 'phoenix', body: '#ff5a3c', belly: '#ffe14a', accent: '#ffd24a', eye: '#fff', scale: 1.14, wings: true, crest: true, bonus: { atkPct: 70, hpPct: 18, crit: 15, def: 6, spdPct: 12 }, desc: '남쪽 하늘을 불꽃으로 물들이는 주작.' },
+  { id: 'xuanwu', name: '현무', tier: 'myth', kind: 'xuanwu', body: '#24466a', belly: '#9fe8d8', accent: '#5cf0c0', eye: '#ffd24a', scale: 1.16, bonus: { atkPct: 66, hpPct: 36, crit: 8, def: 28, spdPct: 4 }, desc: '북쪽 하늘을 수호하는 거북과 뱀의 신수, 현무.' },
+  { id: 'baekho', name: '백호', tier: 'myth', kind: 'mythic', body: '#f4f6ff', belly: '#ffffff', accent: '#3a4a7a', eye: '#ffd24a', scale: 1.16, striped: true, bonus: { atkPct: 80, hpPct: 22, crit: 14, def: 10, spdPct: 10 }, desc: '서쪽 하늘을 수호하는 흰 호랑이, 백호.' },
 ];
 const PET_BY_ID = {};
 PETS.forEach(function (p) { PET_BY_ID[p.id] = p; });
@@ -444,9 +540,11 @@ const MONSTERS = {
   reed: { id: 'reed', name: '갈대 괴물', tier: 'elite', kind: 'reed', body: '#8fb04a', accent: '#ffe0a0', eye: '#2a3a12', scale: 1.25, hpMult: 0.95, atkMult: 0.95, spd: 96, radius: 40, expMult: 9, goldMult: 8.5, range: 88, atkCd: 1.7, windup: 0.7, ranged: true },
   bull: { id: 'bull', name: '황소귀신', tier: 'elite', kind: 'bull', body: '#c94a3c', accent: '#fff0d6', eye: '#ffe14a', scale: 1.32, hpMult: 1.08, atkMult: 1.1, spd: 100, radius: 46, expMult: 9.5, goldMult: 9.5, range: 86, atkCd: 1.8, windup: 0.7 },
   /* bosses (per server) */
-  treeKing: { id: 'treeKing', name: '들판의 거목왕', tier: 'boss', kind: 'treant', body: '#6b4a2a', accent: '#5bbf4a', eye: '#ffe14a', scale: 1.9, hpMult: 1.0, atkMult: 1.0, spd: 70, radius: 70, expMult: 42, goldMult: 44, range: 110, atkCd: 2.2, windup: 0.9 },
-  fogLord: { id: 'fogLord', name: '안개의 군주', tier: 'boss', kind: 'wraith', body: '#5a4b8a', accent: '#c8b8ff', eye: '#ff5cff', scale: 1.85, hpMult: 1.0, atkMult: 1.05, spd: 86, radius: 64, expMult: 44, goldMult: 42, range: 110, atkCd: 2.1, windup: 0.85 },
-  smithGhost: { id: 'smithGhost', name: '대장장이 망령', tier: 'boss', kind: 'smith', body: '#4a5568', accent: '#ff8a3c', eye: '#ffd24a', scale: 1.9, hpMult: 1.05, atkMult: 1.0, spd: 80, radius: 68, expMult: 43, goldMult: 46, range: 112, atkCd: 2.15, windup: 0.9 },
+  suroKing: { id: 'suroKing', name: '김수로왕', tier: 'boss', kind: 'suroKing', body: '#343a66', accent: '#7df2d0', eye: '#7df2d0', scale: 2.1, hpMult: 1.3, atkMult: 1.22, spd: 84, radius: 76, expMult: 58, goldMult: 68, range: 120, atkCd: 2.0, windup: 0.85, bossAI: 'suro' },
+  fogLord: { id: 'fogLord', name: '안개의 군주', tier: 'boss', kind: 'wraith', body: '#5a4b8a', accent: '#c8b8ff', eye: '#ff5cff', scale: 1.85, hpMult: 1.1, atkMult: 1.05, spd: 86, radius: 64, expMult: 44, goldMult: 42, range: 110, atkCd: 2.1, windup: 0.85 },
+  smithGhost: { id: 'smithGhost', name: '대장장이 망령', tier: 'boss', kind: 'smith', body: '#4a5568', accent: '#ff8a3c', eye: '#ffd24a', scale: 1.9, hpMult: 1.12, atkMult: 1.05, spd: 80, radius: 68, expMult: 44, goldMult: 46, range: 112, atkCd: 2.15, windup: 0.9 },
+  /* 최종 보스 — 김해구산중학교 극악(Extreme/Hell) */
+  gosanLord: { id: 'gosanLord', name: '구산중 원혼왕', tier: 'boss', kind: 'gosanLord', body: '#2a1830', accent: '#ff3b5c', eye: '#ff4a4a', scale: 2.25, hpMult: 1.9, atkMult: 1.45, spd: 96, radius: 82, expMult: 95, goldMult: 110, range: 130, atkCd: 1.8, windup: 0.8, bossAI: 'gosan', finalBoss: true },
 };
 const NORMAL_ROSTER = ['mole', 'boar', 'toad', 'cat'];
 const ELITE_ROSTER = ['statue', 'reed', 'bull'];
@@ -467,61 +565,45 @@ function monsterGold(def, level) {
 }
 
 /* --------------------------------------------------------------- servers */
+const FINAL_THEME = { name: '김해구산중학교', ground: '#c7ae86', groundAlt: '#bca27b', path: '#d8c8a6', border: '#5a4a3a', dark: true };
+const PVP_THEME = { name: '온라인 아레나', ground: '#6f6a86', groundAlt: '#64607c', path: '#8f8ab0', border: '#3a3556', dark: true };
+
 const SERVERS = [
   {
     id: 1, name: '구산동', title: '1서버', tag: '한적한 시골 들판', color: '#5bbf6a', accent: '#3f9e57',
     desc: '논과 들판이 펼쳐진 포근한 시골 채널. 몬스터가 한가로워 초보 모험가에게 딱 좋다.',
-    buffs: { exp: 0.05, gold: 0.05, density: 1.0 }, buffText: 'EXP +5% · GOLD +5% · 몬스터 밀도 ×1.0',
-    online: 1248, flavor: 'leaf',
-    boss: 'treeKing',
+    buffs: { exp: 0.05, gold: 0.05, density: 1.0 }, buffText: 'EXP +5% · GOLD +5% · 몬스터 밀도 ×1.0', online: 1248, flavor: 'leaf', boss: 'suroKing',
     zones: {
       safe: { name: '김해 수련광장', subtitle: '안전지대', ground: '#84b85e', groundAlt: '#7cae57', path: '#d9c38f', border: '#8a5a32' },
       normal: { name: '구산동 들판', ground: '#8fc262', groundAlt: '#86b95a', path: '#dcc793', border: '#7d5a38' },
       elite: { name: '구산 골짜기', ground: '#b9b25f', groundAlt: '#aea653', path: '#d9b77a', border: '#7a5a34' },
-      boss: { name: '들판의 거목 제단', ground: '#a39a78', groundAlt: '#978f6e', path: '#c9b48a', border: '#6f5636' },
+      boss: { name: '수로왕릉 제단', ground: '#8f8a7a', groundAlt: '#827d6e', path: '#c9b48a', border: '#4f4a3e' },
+      final: FINAL_THEME, pvp: PVP_THEME,
     },
-    chat: ['들판 두더지가 오늘따라 많네 ㅋㅋ', '허수아비에서 DPS 재는 중!', '보스는 아직 무리다…', '구산동 조용해서 좋다~', '펫 알 뭐 뽑았어?', '엘리트 같이 잡을 사람?'],
-    players: [
-      { name: '민준', job: 'sword', lv: 14, color: '#ff6b6b' }, { name: '서연', job: 'healer', lv: 11, color: '#ffe066' },
-      { name: '도윤', job: 'fighter', lv: 9, color: '#ffb347' }, { name: '하린', job: 'mage', lv: 12, color: '#7fb0ff' },
-    ],
   },
   {
     id: 2, name: '삼계동', title: '2서버', tag: '활기찬 신도시 채널', color: '#ff8fb3', accent: '#e05a8a',
     desc: '공원 언덕에 벚꽃잎이 날리는 인기 채널. 몬스터가 많아 경험치를 빨리 모으기 좋다.',
-    buffs: { exp: 0.10, gold: 0.0, density: 1.3 }, buffText: 'EXP +10% · 몬스터 밀도 ×1.3',
-    online: 2874, flavor: 'petal',
-    boss: 'fogLord',
+    buffs: { exp: 0.10, gold: 0.0, density: 1.3 }, buffText: 'EXP +10% · 몬스터 밀도 ×1.3', online: 2874, flavor: 'petal', boss: 'fogLord',
     zones: {
       safe: { name: '김해 수련광장', subtitle: '안전지대', ground: '#86bd62', groundAlt: '#7eb45a', path: '#e2c9a6', border: '#8a5a32' },
       normal: { name: '삼계동 공원 언덕', ground: '#93c95f', groundAlt: '#89bf58', path: '#e9d3b0', border: '#7d5a38' },
       elite: { name: '노을 벚꽃길', ground: '#d99a86', groundAlt: '#cf8f7c', path: '#f0d0b0', border: '#7a4a3a' },
-      boss: { name: '안개의 제단', ground: '#7e88b8', groundAlt: '#757fae', path: '#aab0d8', border: '#4a4f7a' },
+      boss: { name: '안개의 제단', ground: '#6f79aa', groundAlt: '#666fa0', path: '#aab0d8', border: '#454a74' },
+      final: FINAL_THEME, pvp: PVP_THEME,
     },
-    chat: ['삼계동 사람 엄청 많다 진짜', '벚꽃잎 날리는 거 예쁘다', '엘리트 파티 구해요~', '여기 몬스터 밀도 미쳤어', '방금 전설 펫 나왔다!!', '보스 잡으실 분?'],
-    players: [
-      { name: '지후', job: 'mage', lv: 23, color: '#7fb0ff' }, { name: '수아', job: 'tank', lv: 19, color: '#9aa8c4' },
-      { name: '예준', job: 'fighter', lv: 21, color: '#ffb347' }, { name: '나은', job: 'healer', lv: 18, color: '#ffe066' },
-      { name: '시우', job: 'sword', lv: 26, color: '#ff6b6b' },
-    ],
   },
   {
     id: 3, name: '내외동', title: '3서버', tag: '전통시장 활기 채널', color: '#ffb347', accent: '#e08a1e',
     desc: '등불이 환한 전통시장 채널. 골드 수익이 15% 높아 장비와 펫을 모으기 좋다.',
-    buffs: { exp: 0.0, gold: 0.15, density: 1.1 }, buffText: 'GOLD +15% · 몬스터 밀도 ×1.1',
-    online: 2096, flavor: 'lantern',
-    boss: 'smithGhost',
+    buffs: { exp: 0.0, gold: 0.15, density: 1.1 }, buffText: 'GOLD +15% · 몬스터 밀도 ×1.1', online: 2096, flavor: 'lantern', boss: 'smithGhost',
     zones: {
       safe: { name: '김해 수련광장', subtitle: '안전지대', ground: '#8ab85e', groundAlt: '#81ae56', path: '#e0c28a', border: '#8a5a32' },
       normal: { name: '내외동 시장 길', ground: '#9bc166', groundAlt: '#91b75c', path: '#e6c58f', border: '#7d5a38' },
       elite: { name: '등불 골목', ground: '#b08a5c', groundAlt: '#a57f53', path: '#dbb682', border: '#6a4526' },
       boss: { name: '대장간 제단', ground: '#8a7a6e', groundAlt: '#7f7065', path: '#bfa78f', border: '#4f3a2e' },
+      final: FINAL_THEME, pvp: PVP_THEME,
     },
-    chat: ['시장 골목 등불 미쳤다', '골드 파밍은 여기가 최고지!', '대장장이 망령 또 나왔대', '여기 100,000원 알 뽑을 사람~', '오늘 길드 모집합니다', '장비 다 맞췄다'],
-    players: [
-      { name: '선우', job: 'sword', lv: 31, color: '#ff6b6b' }, { name: '지민', job: 'healer', lv: 27, color: '#ffe066' },
-      { name: '유준', job: 'mage', lv: 29, color: '#7fb0ff' }, { name: '채원', job: 'tank', lv: 25, color: '#9aa8c4' },
-    ],
   },
 ];
 const SERVER_BY_ID = {};
@@ -532,73 +614,74 @@ const QUESTS = [
   { id: 'q1', title: '허수아비 적응 훈련', type: 'dummy', goal: 2000000, desc: '수련광장의 허수아비에게 누적 2,000,000 데미지를 입혀라!', reward: { gold: 5000, expLevels: 1.2 }, rewardText: '5,000 G · EXP 1.2레벨분' },
   { id: 'q2', title: '들판의 두더지 소탕', type: 'killNormal', goal: 12, desc: '사냥터에서 일반 몬스터를 12마리 처치하라.', reward: { gold: 12000, expLevels: 1.5, items: { hp1: 3 } }, rewardText: '12,000 G · EXP 1.5레벨분 · 초롱 HP 물약 ×3' },
   { id: 'q3', title: '엘리트 토벌 대작전', type: 'killElite', goal: 3, desc: '엘리트 사냥터에서 엘리트 몬스터 3마리를 처치하라.', reward: { gold: 25000, expLevels: 1.5, items: { spd1: 2 } }, rewardText: '25,000 G · EXP 1.5레벨분 · 질풍 물약 ×2' },
-  { id: 'q4', title: '수로왕릉의 보스 격파', type: 'killBoss', goal: 1, desc: '보스 사냥터에서 보스를 1마리 격파하라.', reward: { gold: 60000, expLevels: 2.0, eggs: { egg10: 1 } }, rewardText: '60,000 G · EXP 2레벨분 · 10,000원 알 ×1' },
+  { id: 'q4', title: '수로왕릉의 김수로왕 격파', type: 'killBoss', goal: 1, desc: '수로왕릉 제단에서 해골 영혼 군주 김수로왕을 격파하라.', reward: { gold: 80000, expLevels: 2.0, eggs: { egg10: 1 } }, rewardText: '80,000 G · EXP 2레벨분 · 10,000원 알 ×1' },
+  { id: 'q5', title: '[최종] 김해구산중학교 최종 결전', type: 'killFinalBoss', goal: 1, desc: '최종 결전지 김해구산중학교에서 극악 보스 구산중 원혼왕을 격파하라!', reward: { gold: 500000, expLevels: 3.0, eggs: { egg100: 2 } }, rewardText: '500,000 G · EXP 3레벨분 · 100,000원 알 ×2' },
   { id: 'qr1', title: '[반복] 들판 순찰', type: 'killNormal', goal: 20, repeat: true, desc: '일반 몬스터를 20마리 처치하라.', reward: { gold: 30000, expLevels: 1.5, items: { hp2: 2 } }, rewardText: '30,000 G · EXP 1.5레벨분 · 가야 회복약 ×2' },
   { id: 'qr2', title: '[반복] 엘리트 사냥', type: 'killElite', goal: 4, repeat: true, desc: '엘리트 몬스터를 4마리 처치하라.', reward: { gold: 55000, expLevels: 1.6, items: { atk1: 2 } }, rewardText: '55,000 G · EXP 1.6레벨분 · 힘의 물약 ×2' },
 ];
 const QUEST_BY_ID = {};
 QUESTS.forEach(function (q) { QUEST_BY_ID[q.id] = q; });
+const QUEST_ORDER = ['q1', 'q2', 'q3', 'q4', 'q5', 'qr1', 'qr2'];
 
 /* ----------------------------------------------------------------- zones */
-const WORLD_W = 1800, WORLD_H = 1300;
+const WORLD_W = CFG.WORLD_W, WORLD_H = CFG.WORLD_H;
+const ARENA = { x: 1500, y: 1100 };
+
+function pushDecor(obstacles, rnd, count, avoid) {
+  // helper not used externally
+}
 
 function buildSafeZone(server) {
   const z = server.zones.safe;
   const rnd = seededRand(1000 + server.id);
   const obstacles = [];
-  // border trees & bushes (kept away from portals at (900,110) / (110,650) / (1690,650) and NPC stalls)
   const trees = [
-    [150, 150, 1.15], [320, 110, 0.9], [1490, 120, 1.0], [1660, 150, 1.2], [120, 1150, 1.1], [300, 1200, 0.95],
-    [1520, 1180, 1.0], [1690, 1130, 1.2], [620, 110, 0.85], [1210, 110, 0.9], [90, 430, 0.9], [90, 880, 0.95],
-    [1715, 430, 0.9], [1715, 880, 0.95], [460, 240, 0.8], [1350, 230, 0.85], [470, 1080, 0.85], [1350, 1080, 0.85],
+    [250, 250, 1.3], [530, 185, 1.0], [2480, 200, 1.12], [2770, 250, 1.36], [200, 1940, 1.24], [500, 2030, 1.06],
+    [2530, 2000, 1.12], [2820, 1910, 1.32], [1030, 185, 0.95], [2020, 185, 1.0], [150, 730, 1.0], [150, 1490, 1.05],
+    [2860, 730, 1.0], [2860, 1490, 1.05], [770, 405, 0.9], [2250, 390, 0.95], [780, 1830, 0.95], [2250, 1830, 0.95],
+    [2280, 1620, 0.8], [720, 1620, 0.8], [1850, 190, 0.85], [1150, 190, 0.85],
   ];
   trees.forEach(function (t, i) { obstacles.push({ type: 'tree', x: t[0], y: t[1], r: 34 * t[2], scale: t[2], seed: i + server.id * 13 }); });
-  const rocks = [[520, 170, 0.8], [1290, 160, 0.8], [560, 1150, 0.9], [1250, 1160, 0.8], [170, 300, 0.7], [1640, 1010, 0.75]];
+  const rocks = [[900, 300, 0.9], [2100, 280, 0.9], [930, 1950, 1.0], [2080, 1960, 0.9], [280, 510, 0.8], [2730, 1710, 0.85], [2400, 1030, 0.8], [600, 1030, 0.8]];
   rocks.forEach(function (r) { obstacles.push({ type: 'rock', x: r[0], y: r[1], r: 26 * r[2], scale: r[2] }); });
-  const bushes = [[650, 910, 0.9], [1150, 910, 0.9], [700, 250, 0.8], [1100, 250, 0.8], [420, 560, 0.9], [1380, 560, 0.9], [420, 760, 0.85], [1380, 780, 0.9], [250, 470, 0.8], [1560, 470, 0.8]];
+  const bushes = [[1100, 1560, 0.95], [1900, 1560, 0.95], [1200, 440, 0.85], [1800, 440, 0.85], [700, 950, 0.95], [2300, 950, 0.95], [700, 1290, 0.9], [2300, 1320, 0.95], [420, 800, 0.85], [2600, 800, 0.85], [850, 1600, 0.8], [2150, 1600, 0.8]];
   bushes.forEach(function (b) { obstacles.push({ type: 'bush', x: b[0], y: b[1], r: 30 * b[2], scale: b[2] }); });
 
   const npcs = [
-    { id: 'acc', kind: 'shop', x: 360, y: 360, name: '가야 보석상', role: '악세사리 상점', roleShort: '악세사리', color: '#a96bff', stall: '#7b4bd6', robe: '#8e5cf0', hair: '#2e2450' },
-    { id: 'pot', kind: 'shop', x: 350, y: 960, name: '초롱 약초방', role: '물약 상점', roleShort: '물약', color: '#ff9a3c', stall: '#e07a24', robe: '#ff9d4a', hair: '#5a2e12' },
-    { id: 'pet', kind: 'shop', x: 1450, y: 360, name: '도담의 알 부화장', role: '펫 상점', roleShort: '펫', color: '#ff6fa5', stall: '#e0508a', robe: '#ff7fb2', hair: '#4a2038' },
-    { id: 'quest', kind: 'quest', x: 1450, y: 960, name: '수련장 안내원 강산', role: '퀘스트 · 전직 안내', roleShort: '퀘스트', color: '#3fa9f5', stall: '#2f7fd0', robe: '#4b9bf0', hair: '#1e3a5a' },
-    { id: 'guide', kind: 'guide', x: 900, y: 975, name: '촌장 순덕', role: '수련광장 길잡이', roleShort: '길잡이', color: '#5bbf6a', stall: '#3f9e57', robe: '#6cc47a', hair: '#cfcfcf' },
+    { id: 'acc', kind: 'shop', x: 580, y: 600, name: '가야 보석상', role: '악세사리 상점', roleShort: '악세사리', color: '#a96bff', stall: '#7b4bd6', robe: '#8e5cf0', hair: '#2e2450' },
+    { id: 'pot', kind: 'shop', x: 540, y: 1620, name: '초롱 약초방', role: '물약 상점', roleShort: '물약', color: '#ff9a3c', stall: '#e07a24', robe: '#ff9d4a', hair: '#5a2e12' },
+    { id: 'pet', kind: 'shop', x: 2420, y: 600, name: '도담의 알 부화장', role: '펫 상점', roleShort: '펫', color: '#ff6fa5', stall: '#e0508a', robe: '#ff7fb2', hair: '#4a2038' },
+    { id: 'quest', kind: 'quest', x: 2420, y: 1620, name: '수련장 안내원 강산', role: '퀘스트 · 전직 안내', roleShort: '퀘스트', color: '#3fa9f5', stall: '#2f7fd0', robe: '#4b9bf0', hair: '#1e3a5a' },
+    { id: 'guide', kind: 'guide', x: 1500, y: 1660, name: '촌장 순덕', role: '수련광장 길잡이', roleShort: '길잡이', color: '#5bbf6a', stall: '#3f9e57', robe: '#6cc47a', hair: '#cfcfcf' },
   ];
   npcs.forEach(function (n) { obstacles.push({ type: 'npc', x: n.x, y: n.y + 6, r: 34 }); });
 
   const portals = [
-    { id: 'normal', x: 900, y: 120, to: 'normal', label: '안개 들판', sub: '일반 사냥터', color: '#57d06a' },
-    { id: 'elite', x: 1700, y: 650, to: 'elite', label: '봉황 골목', sub: '엘리트 사냥터', color: '#ff8a3c' },
-    { id: 'boss', x: 100, y: 650, to: 'boss', label: '수로왕릉 제단', sub: '보스 사냥터', color: '#a35bff' },
+    { id: 'normal', x: 1500, y: 150, to: 'normal', label: '안개 들판', sub: '일반 사냥터', color: '#57d06a' },
+    { id: 'elite', x: 2870, y: 1100, to: 'elite', label: '봉황 골목', sub: '엘리트 사냥터', color: '#ff8a3c' },
+    { id: 'boss', x: 130, y: 1100, to: 'boss', label: '수로왕릉 제단', sub: '보스 · 김수로왕', color: '#a35bff' },
+    { id: 'pvp', x: 1500, y: 2070, to: 'pvp', label: '온라인 아레나', sub: 'PVP 대전', color: '#ff4f8a' },
+    { id: 'final', x: 560, y: 1980, to: 'final', label: '김해구산중학교', sub: '최종 보스 · 극악', color: '#ff3b3b' },
   ];
 
   const dummies = [
-    { uid: 'd1', x: 755, y: 650, wobble: 0, flash: 0, hp: 1, maxHp: 1, resetT: 0, pop: 0 },
-    { uid: 'd2', x: 1045, y: 650, wobble: 0, flash: 0, hp: 1, maxHp: 1, resetT: 0, pop: 0 },
-    { uid: 'd3', x: 755, y: 850, wobble: 0, flash: 0, hp: 1, maxHp: 1, resetT: 0, pop: 0 },
-    { uid: 'd4', x: 1045, y: 850, wobble: 0, flash: 0, hp: 1, maxHp: 1, resetT: 0, pop: 0 },
-  ];
+    { uid: 'd1', x: 1280, y: 1000 }, { uid: 'd2', x: 1720, y: 1000 },
+    { uid: 'd3', x: 1280, y: 1280 }, { uid: 'd4', x: 1720, y: 1280 },
+  ].map(function (d) { return Object.assign({ wobble: 0, flash: 0, hp: 1, maxHp: 1, resetT: 0, pop: 0 }, d); });
 
   const flowers = [];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 190; i++) {
     const fx = 60 + rnd() * (WORLD_W - 120), fy = 60 + rnd() * (WORLD_H - 120);
-    if (fx > 540 && fx < 1260 && fy > 280 && fy < 840) continue; // keep training area clean-ish
+    if (fx > 980 && fx < 2020 && fy > 620 && fy < 1500) continue;
     flowers.push({ x: fx, y: fy, c: ['#ffd0e0', '#fff5a0', '#ffffff', '#ff9ac0', '#c9b8ff'][Math.floor(rnd() * 5)], s: 0.7 + rnd() * 0.6 });
   }
   const tufts = [];
-  for (let i = 0; i < 160; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
+  for (let i = 0; i < 520; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
 
   return {
     key: 'safe', kind: 'safe', serverId: server.id, name: z.name, subtitle: z.subtitle, w: WORLD_W, h: WORLD_H, theme: z,
     obstacles: obstacles, npcs: npcs, portals: portals, dummies: dummies, flowers: flowers, tufts: tufts,
-    trainingRect: { x: 560, y: 343, w: 680, h: 560 },
-    playerSpawn: { x: 900, y: 620 },
-    adventurers: server.players.map(function (p, i) {
-      const wp = [[260, 250], [1560, 240], [240, 620], [1620, 760], [480, 1030], [1300, 1040], [640, 1120], [1160, 1120], [430, 480], [1400, 470], [500, 760], [1330, 820]];
-      const ax = wp[i % wp.length][0], ay = wp[i % wp.length][1];
-      return { name: p.name, job: p.job, lv: p.lv, color: p.color, x: ax, y: ay, tx: ax, ty: ay, wp: wp, wait: 0.6 + i * 0.7, bubble: '', bubbleT: 0, chatT: 2 + i * 1.5, dir: 1, moving: false, speed: 78 };
-    }),
+    trainingRect: { x: 1000, y: 640, w: 1000, h: 840 }, playerSpawn: { x: 1500, y: 1100 }, arena: ARENA,
   };
 }
 
@@ -606,96 +689,155 @@ function buildHuntZone(server, kind) {
   const th = server.zones[kind];
   const seed = server.id * 100 + (kind === 'normal' ? 7 : kind === 'elite' ? 17 : 27);
   const rnd = seededRand(seed);
-  const obstacles = [];
-  const props = [];
-  const spawns = [];
+  const obstacles = [], props = [], spawns = [];
   let playerSpawn, portals, bossSpawn = null;
-
+  const cx = ARENA.x, cy = ARENA.y;
   if (kind === 'boss') {
-    playerSpawn = { x: 900, y: 1100 };
-    portals = [{ id: 'back', x: 900, y: 1210, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }];
-    bossSpawn = { x: 900, y: 430 };
-    // pillars around arena
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      const px = 900 + Math.cos(a) * 470, py = 620 + Math.sin(a) * 360;
-      if (py > 880 && Math.abs(px - 900) < 170) continue;
-      obstacles.push({ type: 'pillar', x: px, y: py, r: 36 });
-      props.push({ type: 'pillar', x: px, y: py });
+    playerSpawn = { x: cx, y: 1900 };
+    portals = [{ id: 'back', x: cx, y: 2060, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }];
+    bossSpawn = { x: cx, y: 830 };
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 10;
+      const px = cx + Math.cos(a) * 800, py = cy + Math.sin(a) * 560;
+      if (py > 1640 && Math.abs(px - cx) < 200) continue;
+      obstacles.push({ type: 'pillar', x: px, y: py, r: 36 }); props.push({ type: 'pillar', x: px, y: py });
     }
-    // rune circle decoration handled by renderer
-    for (let i = 0; i < 60; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: '#ffd24a', s: 0.6 });
+    for (let i = 0; i < 120; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: '#7df2d0', s: 0.6 });
   } else {
     const isElite = kind === 'elite';
-    playerSpawn = { x: 900, y: 1080 };
-    portals = [{ id: 'back', x: 900, y: 1210, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }];
-    const treeN = isElite ? 18 : 14;
+    playerSpawn = { x: cx, y: 1850 };
+    portals = [{ id: 'back', x: cx, y: 2060, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }];
+    const treeN = isElite ? 34 : 26;
     let tries = 0;
-    while (obstacles.filter(function (o) { return o.type === 'tree'; }).length < treeN && tries < 300) {
+    while (obstacles.filter(function (o) { return o.type === 'tree'; }).length < treeN && tries < 500) {
       tries++;
-      const tx = 110 + rnd() * (WORLD_W - 220), ty = 130 + rnd() * (WORLD_H - 380);
-      if (Math.hypot(tx - 900, ty - 640) < 240) continue; // keep middle open
-      if (Math.abs(tx - 900) < 150 && ty > 900) continue; // keep entrance clear
-      if (obstacles.some(function (o) { return Math.hypot(o.x - tx, o.y - ty) < 130; })) continue;
-      const sc = 0.85 + rnd() * 0.5;
+      const tx = 110 + rnd() * (WORLD_W - 220), ty = 130 + rnd() * (WORLD_H - 420);
+      if (Math.hypot(tx - cx, ty - cy) < 360) continue;
+      if (Math.abs(tx - cx) < 200 && ty > 1550) continue;
+      if (obstacles.some(function (o) { return Math.hypot(o.x - tx, o.y - ty) < 160; })) continue;
+      const sc = 0.85 + rnd() * 0.55;
       obstacles.push({ type: 'tree', x: tx, y: ty, r: 32 * sc, scale: sc, seed: Math.floor(rnd() * 1000) });
     }
-    for (let i = 0; i < 6; i++) {
-      const rx = 120 + rnd() * (WORLD_W - 240), ry = 140 + rnd() * (WORLD_H - 380);
-      if (obstacles.some(function (o) { return Math.hypot(o.x - rx, o.y - ry) < 110; })) continue;
-      obstacles.push({ type: 'rock', x: rx, y: ry, r: 26, scale: 0.7 + rnd() * 0.4 });
+    for (let i = 0; i < 14; i++) {
+      const rx = 150 + rnd() * (WORLD_W - 300), ry = 160 + rnd() * (WORLD_H - 440);
+      if (obstacles.some(function (o) { return Math.hypot(o.x - rx, o.y - ry) < 140; })) continue;
+      obstacles.push({ type: 'rock', x: rx, y: ry, r: 28, scale: 0.7 + rnd() * 0.5 });
     }
-    for (let i = 0; i < 10; i++) {
-      const bx = 120 + rnd() * (WORLD_W - 240), by = 140 + rnd() * (WORLD_H - 380);
-      if (obstacles.some(function (o) { return Math.hypot(o.x - bx, o.y - by) < 90; })) continue;
-      obstacles.push({ type: 'bush', x: bx, y: by, r: 28, scale: 0.8 + rnd() * 0.3 });
+    for (let i = 0; i < 22; i++) {
+      const bx = 150 + rnd() * (WORLD_W - 300), by = 160 + rnd() * (WORLD_H - 440);
+      if (obstacles.some(function (o) { return Math.hypot(o.x - bx, o.y - by) < 110; })) continue;
+      obstacles.push({ type: 'bush', x: bx, y: by, r: 28, scale: 0.8 + rnd() * 0.35 });
     }
-    // spawn points
-    for (let i = 0; i < 24; i++) {
-      const sx = 130 + rnd() * (WORLD_W - 260), sy = 140 + rnd() * (WORLD_H - 480);
-      if (Math.abs(sx - 900) < 120 && sy > 940) continue;
-      if (obstacles.some(function (o) { return o.type !== 'bush' && Math.hypot(o.x - sx, o.y - sy) < 80; })) continue;
+    for (let i = 0; i < 46; i++) {
+      const sx = 150 + rnd() * (WORLD_W - 300), sy = 150 + rnd() * (WORLD_H - 560);
+      if (Math.abs(sx - cx) < 160 && sy > 1600) continue;
+      if (obstacles.some(function (o) { return o.type !== 'bush' && Math.hypot(o.x - sx, o.y - sy) < 90; })) continue;
       spawns.push({ x: sx, y: sy });
     }
-    const flowerColors = ['#ffd0e0', '#fff5a0', '#ffffff', '#ff9ac0'];
-    for (let i = 0; i < 55; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: flowerColors[Math.floor(rnd() * flowerColors.length)], s: 0.7 + rnd() * 0.6 });
+    const fc = ['#ffd0e0', '#fff5a0', '#ffffff', '#ff9ac0'];
+    for (let i = 0; i < 130; i++) props.push({ type: 'flower', x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: fc[Math.floor(rnd() * fc.length)], s: 0.7 + rnd() * 0.6 });
   }
   const tufts = [];
-  for (let i = 0; i < 150; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
-
+  for (let i = 0; i < 480; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.7 + rnd() * 0.8, seed: rnd() });
   return {
-    key: kind, kind: kind, serverId: server.id, name: th.name, subtitle: kind === 'normal' ? '일반 사냥터' : kind === 'elite' ? '엘리트 사냥터' : '보스 사냥터',
+    key: kind, kind: kind, serverId: server.id, name: th.name,
+    subtitle: kind === 'normal' ? '일반 사냥터' : kind === 'elite' ? '엘리트 사냥터' : '보스 사냥터',
     w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts,
     portals: portals, playerSpawn: playerSpawn, bossSpawn: bossSpawn, spawns: spawns,
+    arena: { x: cx, y: cy, rx: 900, ry: 640 },
+  };
+}
+
+function buildFinalZone(server) {
+  const th = FINAL_THEME;
+  const rnd = seededRand(900 + server.id);
+  const obstacles = [], props = [], tufts = [];
+  const cx = ARENA.x, cy = ARENA.y;
+  // school building (decor prop at top, collision approximated by row of pillars)
+  props.push({ type: 'school', x: cx, y: 420, w: 1500, h: 470 });
+  obstacles.push({ type: 'pillar', x: cx - 520, y: 560, r: 46 }, { type: 'pillar', x: cx + 520, y: 560, r: 46 });
+  // desks / benches around arena
+  [[900, 760], [2100, 760], [900, 1480], [2100, 1480]].forEach(function (d, i) { props.push({ type: 'desk', x: d[0], y: d[1], i: i }); });
+  // fence posts & trees along edge
+  for (let i = 0; i < 26; i++) {
+    const tx = 140 + rnd() * (WORLD_W - 280), ty = 700 + rnd() * (WORLD_H - 900);
+    if (Math.abs(tx - cx) < 950 || Math.abs(ty - cy) < 760) continue;
+    if (obstacles.some(function (o) { return Math.hypot(o.x - tx, o.y - ty) < 150; })) continue;
+    const sc = 0.8 + rnd() * 0.4;
+    obstacles.push({ type: 'tree', x: tx, y: ty, r: 32 * sc, scale: sc, seed: Math.floor(rnd() * 1000) });
+  }
+  for (let i = 0; i < 320; i++) tufts.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, s: 0.6 + rnd() * 0.7, seed: rnd() });
+  return {
+    key: 'final', kind: 'final', serverId: server.id, name: '김해구산중학교', subtitle: '최종 결전지 · 극악 (Extreme)',
+    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: props, flowers: [], tufts: tufts,
+    portals: [{ id: 'back', x: cx, y: 2060, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
+    playerSpawn: { x: cx, y: 1900 }, bossSpawn: { x: cx, y: 700 }, spawns: [], arena: { x: cx, y: 1050, rx: 900, ry: 640 },
+    school: { x: cx, y: 430, w: 1500, h: 480 }, final: true,
+  };
+}
+
+function buildPvpZone(server) {
+  const th = PVP_THEME;
+  const obstacles = [], tufts = [];
+  const cx = ARENA.x, cy = ARENA.y;
+  [[880, 620], [2120, 620], [880, 1580], [2120, 1580]].forEach(function (p) { obstacles.push({ type: 'pillar', x: p[0], y: p[1], r: 38 }); });
+  return {
+    key: 'pvp', kind: 'pvp', serverId: server.id, name: '온라인 아레나', subtitle: 'PVP 대전 · ' + server.title + ' ' + server.name,
+    w: WORLD_W, h: WORLD_H, theme: th, obstacles: obstacles, props: [], flowers: [], tufts: tufts,
+    portals: [{ id: 'back', x: cx, y: 2060, to: 'safe', label: '수련광장', sub: '안전지대', color: '#57d06a', labelBelow: true }],
+    playerSpawn: { x: cx, y: 1620 }, bossSpawn: { x: cx, y: 700 }, spawns: [], arena: { x: cx, y: cy, rx: 900, ry: 640 }, pvp: true,
   };
 }
 
 function buildZone(serverId, kind) {
-  const server = SERVER_BY_ID[serverId];
+  const server = SERVER_BY_ID[serverId] || SERVER_BY_ID[1];
   if (kind === 'safe') return buildSafeZone(server);
+  if (kind === 'final') return buildFinalZone(server);
+  if (kind === 'pvp') return buildPvpZone(server);
   return buildHuntZone(server, kind);
 }
 
-/* NPC shop catalogues */
+/* NPC shop catalogues (caracal is a special hidden accessory) */
+const SHOP_ACCESSORIES = ACCESSORIES.filter(function (a) { return !a.hidden; });
 const SHOPS = {
-  accessory: { title: '가야 보석상', sub: '악세사리 상점', items: ACCESSORIES, kind: 'accessory' },
+  accessory: { title: '가야 보석상', sub: '악세사리 상점', items: SHOP_ACCESSORIES, kind: 'accessory' },
   potion: { title: '초롱 약초방', sub: '물약 상점', items: POTIONS, kind: 'potion' },
   pet: { title: '도담의 알 부화장', sub: '펫 상점', items: EGGS, kind: 'pet' },
 };
+
+/* PVP arena constants */
+const PVP_TIERS = [
+  { min: 0, name: '브론즈', color: '#b87333' }, { min: 900, name: '실버', color: '#9aa8b8' },
+  { min: 1100, name: '골드', color: '#ffab1a' }, { min: 1300, name: '플래티넘', color: '#46d5c8' },
+  { min: 1500, name: '다이아', color: '#5c9dff' }, { min: 1750, name: '마스터', color: '#b06bff' },
+  { min: 2000, name: '챌린저', color: '#ff3b5c' },
+];
+function pvpTier(rating) { let t = PVP_TIERS[0]; PVP_TIERS.forEach(function (x) { if (rating >= x.min) t = x; }); return t; }
+
+const CHALLENGERS = [
+  { name: '구산동의 검호', title: '들판의 지배자', nodeId: 'sword.magicLord', color: '#b06bff' },
+  { name: '삼계동 번개술사', title: '벚꽃길의 마도사', nodeId: 'mage.archmage.grandSage', color: '#6fd6ff' },
+  { name: '내외동 철벽', title: '시장길의 방패', nodeId: 'tank.ironKnight.steelFortress', color: '#8ea9ff' },
+  { name: '봉황대 권법가', title: '질풍의 주먹', nodeId: 'fighter.martial.fistKing', color: '#ffc84a' },
+  { name: '구지봉의 성기사', title: '황금 성광', nodeId: 'sword.paladin.holyKnight', color: '#ffd24a' },
+  { name: '야간 자습 감독관', title: '구산중의 전설', nodeId: 'healer.battleSage.holyWarrior', color: '#ff8c5a' },
+  { name: '가야의 후예', title: '금관의 수호자', nodeId: 'tank.guardian.fortressKeeper', color: '#58d68d' },
+  { name: '수련장 선배', title: '초월의 경지', nodeId: 'fighter.berserker.bloodWarrior', color: '#ff2d55' },
+];
 
 /* NPC guide dialogues */
 const GUIDE_LINES = [
   '어서 오게! 여기는 누구나 안전한 <b>김해 수련광장</b>일세. 몬스터는 절대 들어오지 못하지.',
   '가운데 <b>허수아비</b>를 때려 보게. 때릴수록 <b>누적 데미지</b>와 <b>DPS</b>가 올라간다네!',
-  '세 방향의 <b>포탈</b>로 사냥터에 갈 수 있지. 일반 · 엘리트 · 보스 사냥터가 있네.',
-  '<b>전직</b>은 Lv.20, Lv.40, Lv.60이 되면 가능하다네. 안내원 강산이에게 물어보게!',
-  '서버를 바꿔도 자네의 레벨 · 골드 · 장비 · 펫은 그대로 유지된다네. 마음 편히 다녀오게.',
+  '포탈은 다섯 갈래라네. 일반 · 엘리트 · 보스(<b>수로왕릉 제단</b>) · <b>온라인 아레나(PVP)</b> · <b>김해구산중학교</b> 최종 결전지!',
+  '<b>전직</b>은 Lv.20, 40, 60에 가능하고 최고 레벨은 <b>Lv.300</b>이라네. 안내원 강산이에게 물어보게!',
+  '서버를 바꿔도 자네의 레벨 · 골드 · 장비 · 펫 · PVP 전적은 그대로 유지된다네. 마음 편히 다녀오게.',
 ];
 
 const ADVICE_TIPS = [
-  'Tip: 물약 버튼(1번)을 누르면 HP 물약을 바로 마실 수 있어요.',
-  'Tip: 구르기(D) 중에는 잠깐 무적! 보스 공격을 피할 수 있어요.',
-  'Tip: 가방에서 SP를 투자하면 공격력 · 체력 · 치명 · 방어 · 속도를 올릴 수 있어요.',
-  'Tip: 펫 상점의 알을 부화하면 강한 펫을 얻을 수 있어요!',
-  'Tip: 힘의 물약과 질풍 물약을 함께 마시면 사냥이 훨씬 빨라져요.',
+  'Tip: 물약 버튼을 누르면 HP 물약을 바로 마실 수 있어요.',
+  'Tip: 구르기 버튼을 누르면 잠깐 무적! 보스 공격을 피할 수 있어요.',
+  'Tip: 설정에서 화면 모드(자동/세로/가로)와 BGM·효과음·이펙트 강도를 바꿀 수 있어요.',
+  'Tip: 지도(M)를 열면 포탈 · NPC · 보스 위치를 한눈에 볼 수 있어요.',
+  'Tip: 온라인 아레나에서 챌린저를 이기면 랭크 점수와 보상을 얻어요!',
 ];
