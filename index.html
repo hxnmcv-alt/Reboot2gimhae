@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141226">
-  <meta name="description" content="리부트 김해: 각성 v6 — 진짜 온라인 멀티플레이 실시간 액션 RPG. 12개 직업, Lv.300, 실시간 접속자·플레이어 동기화, 기기 간 계정, PVP 온라인 아레나, 김수로왕·김해구산중학교 최종 보스!">
-  <title>리부트 김해: 각성 v6 — 실시간 온라인 멀티플레이 액션 RPG</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <meta name="description" content="리부트 김해: 각성 v7 — 초고퀄 비주얼 & 진짜 온라인 멀티플레이 액션 RPG. 12개 직업, Lv.300, 실시간 접속자·플레이어 동기화, 기기 간 계정, 관리자 패널, 모바일 가로모드, PVP 온라인 아레나, 김수로왕·김해구산중학교 최종 보스!">
+  <title>리부트 김해: 각성 v7 — 초고퀄 온라인 액션 RPG</title>
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body data-screen="title" data-orient="portrait">
   <canvas id="game" aria-label="리부트 김해: 각성 게임 화면"></canvas>
@@ -50,6 +50,7 @@
         <button type="button" class="menu-btn round" id="btnSound" title="소리 켜기/끄기">🔊</button>
         <button type="button" class="menu-btn round" id="btnChat" title="채팅 (T)">💬</button>
         <button type="button" class="menu-btn round wide" id="btnOrient" title="세로/가로 모드 전환">◫ 가로</button>
+        <button type="button" class="menu-btn round wide admin-btn hidden" id="btnAdmin" title="관리자 패널 (특별 계정 전용)">⚙️ 관리자</button>
       </div>
     </div>
 
@@ -66,6 +67,9 @@
     </div>
 
     <div id="toastWrap"></div>
+    <div id="giftBanner" class="gift-banner hidden" role="status" aria-live="polite">
+      <div class="gb-inner"><div class="gb-title">🎁 관리자 지원 도착!</div><div id="giftBannerText" class="gb-text"></div></div>
+    </div>
 
     <!-- 튜토리얼 (Lv.1 → Lv.5) -->
     <div id="tutorialBox" class="tutorial-box hidden" role="status" aria-live="polite">
@@ -130,12 +134,12 @@
     <div class="title-rays" aria-hidden="true"></div>
     <div class="title-inner">
       <div class="title-crown" aria-hidden="true">✦ ⚜ ✦</div>
-      <div class="title-badge">👑 실시간 액션 RPG · v6 온라인 멀티플레이 업데이트</div>
+      <div class="title-badge">👑 초고퀄 액션 RPG · v7 리버스 업데이트</div>
       <h1 class="logo"><span class="l1">리부트</span> <span class="l2">김해</span><em class="l3">각성</em></h1>
       <div class="title-rule" aria-hidden="true"><i></i>✦<i></i></div>
       <p class="title-sub">학번 계정으로 어느 기기에서든 이어서 플레이! 같은 서버의 실제 플레이어와 함께 즐기는 실시간 액션 RPG!</p>
       <div class="title-feats">
-        <span>🌐 실시간 멀티플레이</span><span>⚔ 실시간 전투</span><span>🎯 12개 직업</span><span>🌟 최고 Lv.300</span><span>🎮 간편 모바일 조작</span><span>🏟 PVP 아레나</span><span>🏫 구산중 최종 보스</span>
+        <span>🌐 실시간 멀티플레이</span><span>⚔ 초고퀄 전투 VFX</span><span>🎯 12개 직업</span><span>🌟 최고 Lv.300</span><span>📱 가로모드 완벽 지원</span><span>🏟 PVP 아레나</span><span>🏫 구산중 최종 보스</span>
       </div>
       <div class="title-btns-card">
         <div class="title-btns">
@@ -387,6 +391,100 @@
     </div>
   </div>
 
+  <!-- ============================== 관리자 패널 (v7 · 특별 계정 전용) ============================== -->
+  <div id="modalAdmin" class="modal hidden">
+    <div class="panel wide admin-panel">
+      <div class="panel-head admin-head"><h2>⚙️ 관리자 패널 <span class="admin-head-sub">SPECIAL ADMIN · v7</span></h2><button type="button" class="x-btn" data-close="modalAdmin">✕</button></div>
+      <div class="admin-body modal-scroll">
+        <div class="admin-grid">
+          <section class="admin-sec self-sec">
+            <h3 class="admin-title">👑 내 캐릭터 조작 <span id="adminSelfName" class="admin-title-sub"></span></h3>
+            <div class="admin-row">
+              <label for="admLevel">레벨 설정 (1 ~ 300)</label>
+              <div class="admin-inp-group"><input id="admLevel" type="number" min="1" max="300" value="1"><button type="button" id="admLevelSet" class="admin-btn gold">적용</button></div>
+            </div>
+            <div class="admin-row">
+              <label for="admGold">골드 추가 / 설정</label>
+              <div class="admin-inp-group"><input id="admGold" type="number" min="0" step="1000" value="100000"><button type="button" id="admGoldAdd" class="admin-btn">+ 추가</button><button type="button" id="admGoldSet" class="admin-btn ghost">= 설정</button></div>
+            </div>
+            <div class="admin-row">
+              <label for="admDmgMult">데미지 배율 (×)</label>
+              <div class="admin-inp-group"><input id="admDmgMult" type="number" min="0.1" max="9999" step="0.5" value="1"><button type="button" id="admDmgSet" class="admin-btn gold">적용</button><button type="button" id="admDmgReset" class="admin-btn ghost">×1 초기화</button></div>
+            </div>
+            <div class="admin-row">
+              <label for="admHpMult">최대 HP 설정 (배율 ×) / 회복</label>
+              <div class="admin-inp-group"><input id="admHpMult" type="number" min="0.1" max="9999" step="0.5" value="1"><button type="button" id="admHpSet" class="admin-btn gold">적용+풀회복</button><button type="button" id="admHeal" class="admin-btn green">전체 회복</button></div>
+            </div>
+            <div class="admin-row">
+              <label for="admGrantPet">펫 지급 (역사 등급 포함)</label>
+              <div class="admin-inp-group"><select id="admGrantPet" class="admin-select"></select><button type="button" id="admGrantPetBtn" class="admin-btn">🐾 지급</button></div>
+            </div>
+            <div class="admin-row">
+              <label for="admGrantAcc">악세사리 지급 (특별 포함)</label>
+              <div class="admin-inp-group"><select id="admGrantAcc" class="admin-select"></select><button type="button" id="admGrantAccBtn" class="admin-btn">💍 지급</button></div>
+            </div>
+          </section>
+          <section class="admin-sec server-sec">
+            <h3 class="admin-title">🌐 서버 열기 / 닫기</h3>
+            <div id="adminServerList" class="admin-server-list"></div>
+            <p class="admin-note">닫힌 서버는 일반 플레이어에게 <b>점검 중 (닫힘)</b>으로 표시되며 입장할 수 없습니다. 관리자 계정(10327 · 10517)은 계속 입장·점검할 수 있습니다.</p>
+          </section>
+        </div>
+        <section class="admin-sec players-sec">
+          <div class="admin-players-head">
+            <h3 class="admin-title">👥 실시간 접속 플레이어 <span id="adminOnlineCount" class="admin-title-sub"></span></h3>
+            <div class="admin-filter">
+              <button type="button" class="admin-tab on" data-admin-filter="all">전체 서버</button>
+              <button type="button" class="admin-tab" data-admin-filter="cur">현재 서버</button>
+              <button type="button" class="admin-btn ghost small" id="admRefreshPlayers">↻ 새로고침</button>
+            </div>
+          </div>
+          <div id="adminPlayerList" class="admin-player-list"></div>
+        </section>
+        <section class="admin-sec gift-sec hidden" id="adminGiftSec">
+          <div class="admin-gift-head">
+            <h3 class="admin-title">🎁 지원 / 선물 보내기 — <span id="adminGiftTarget"></span></h3>
+            <button type="button" id="admGiftClose" class="admin-btn ghost small">대상 해제</button>
+          </div>
+          <div class="admin-gift-grid">
+            <div class="admin-gift-card exp">
+              <h4>⚡ 경험치 버프</h4>
+              <label for="admGiftExpPct">증가율 (%) — 100 = +100%</label>
+              <input id="admGiftExpPct" type="number" value="100" min="10" max="1000" step="10">
+              <label for="admGiftExpMin">지속 시간 (분)</label>
+              <input id="admGiftExpMin" type="number" value="10" min="1" max="180">
+              <div class="admin-quick-row"><button type="button" class="admin-btn small" data-gift-exp-preset="100,10">+100% · 10분</button><button type="button" class="admin-btn small" data-gift-exp-preset="200,30">+200% · 30분</button></div>
+              <button type="button" id="admSendExp" class="admin-btn gold full">⚡ 경험치 버프 보내기</button>
+            </div>
+            <div class="admin-gift-card gold">
+              <h4>🪙 골드 지원</h4>
+              <label for="admGiftGold">골드 금액</label>
+              <input id="admGiftGold" type="number" value="100000" min="1" step="10000">
+              <div class="admin-quick-row"><button type="button" class="admin-btn small" data-gift-gold="100000">+100,000 G</button><button type="button" class="admin-btn small" data-gift-gold="500000">+500,000 G</button></div>
+              <button type="button" id="admSendGold" class="admin-btn gold full">🪙 골드 보내기</button>
+            </div>
+            <div class="admin-gift-card pet">
+              <h4>🐾 펫 증정</h4>
+              <label for="admGiftPet">보낼 펫 선택</label>
+              <select id="admGiftPet" class="admin-select"></select>
+              <p class="admin-gift-hint">선택한 펫이 대상의 보유 펫에 즉시 추가됩니다.</p>
+              <button type="button" id="admSendPet" class="admin-btn gold full">🐾 펫 보내기</button>
+            </div>
+            <div class="admin-gift-card acc">
+              <h4>💍 악세사리 증정</h4>
+              <label for="admGiftAcc">보낼 악세사리 선택</label>
+              <select id="admGiftAcc" class="admin-select"></select>
+              <p class="admin-gift-hint">특별 악세사리(카라칼·도지) 포함 전부 지급 가능!</p>
+              <button type="button" id="admSendAcc" class="admin-btn gold full">💍 악세사리 보내기</button>
+            </div>
+          </div>
+          <p class="admin-note">보낸 선물은 Firebase <code>/gifts/{대상학번}/{giftId}.json</code>에 기록되며, 대상 클라이언트가 실시간으로 수신해 즉시 적용합니다.</p>
+        </section>
+        <div id="adminStatus" class="admin-status"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ============================== 도움말 ============================== -->
   <div id="modalHelp" class="modal hidden">
     <div class="panel">
@@ -422,14 +520,14 @@
     <div class="splash-ring r3"></div>
     <div id="splashParticles" class="splash-particles"></div>
     <div class="splash-logo"><span class="sl1">리부트</span> <span class="sl2">김해</span><em>각성</em></div>
-    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v6 ✦</div>
+    <div class="splash-sub">✦ REBOOT GIMHAE : AWAKEN v7 ✦</div>
     <div class="splash-skip">화면을 탭하면 건너뛰기</div>
   </div>
 
-  <script src="js/data.js?v=7"></script>
-  <script src="js/accounts.js?v=7"></script>
-  <script src="js/audio.js?v=7"></script>
-  <script src="js/render.js?v=7"></script>
-  <script src="js/game.js?v=7"></script>
+  <script src="js/data.js?v=8"></script>
+  <script src="js/accounts.js?v=8"></script>
+  <script src="js/audio.js?v=8"></script>
+  <script src="js/render.js?v=8"></script>
+  <script src="js/game.js?v=8"></script>
 </body>
 </html>

@@ -12,6 +12,8 @@ const CFG = {
   FIREBASE_URL: 'https://reboo2gimhae-default-rtdb.asia-southeast1.firebasedatabase.app', // v6: Firebase Realtime Database — 실시간 접속자 · 멀티플레이 · 기기 간 계정 · PVP 랭킹 동기화
   PRESENCE_STALE_MS: 45000, // 45초 이상 갱신 없는 접속자 기록은 만료된 것으로 간주
   PRESENCE_SYNC_MS: 350,    // 내 실시간 상태(위치·스킬·채팅) 전송 주기 (ms)
+  GIFT_POLL_MS: 1500,       // v7: 관리자 선물/지원 실시간 수신 폴링 주기
+  SERVER_CONFIG_POLL_MS: 2200, // v7: 서버 열림/닫힘 상태 동기화 주기
   MAX_LEVEL: 300,
   ADV_LEVELS: [20, 40, 60],
   JECHON_ADV_LEVELS: [20, 60, 120, 200],
@@ -1121,6 +1123,7 @@ function buildSafeZone(server) {
   return {
     key: 'safe', kind: 'safe', serverId: server.id, name: z.name, subtitle: z.subtitle, w: WORLD_W, h: WORLD_H, theme: z,
     obstacles: obstacles, npcs: npcs, portals: portals, dummies: dummies, flowers: flowers, tufts: tufts,
+    ponds: [{ x: 1120, y: 1940, rx: 140, ry: 58 }, { x: 1880, y: 1940, rx: 140, ry: 58 }],
     trainingRect: { x: 1000, y: 640, w: 1000, h: 840 }, playerSpawn: { x: 1500, y: 1100 }, arena: ARENA,
   };
 }

@@ -97,6 +97,16 @@ const SFX = (function () {
     dash: function () { noise(0.14, 0.16, 0, 2600, 1.4); tone(600, 0.1, 'sine', 0.08, 0, 1200, 0.09); },
     hurt: function () { tone(220, 0.16, 'sawtooth', 0.16, 0, 90, 0.15); noise(0.1, 0.14, 0, 500, 0.8); },
     coin: function () { tone(988, 0.07, 'square', 0.1, 0); tone(1319, 0.12, 'square', 0.1, 0.06); },
+    gift: function () {
+      // v7: 관리자 지원/선물 도착 — 반짝이는 금빛 6음 차임 + 작은 폭발
+      [523, 659, 784, 1047, 1319, 1568].forEach(function (f, i) {
+        tone(f, 0.34, 'triangle', 0.14, i * 0.065);
+        tone(f * 2.005, 0.22, 'sine', 0.06, i * 0.065 + 0.012);
+      });
+      noise(0.35, 0.12, 0.05, 5200, 1.6, undefined, 1400);
+      tone(261.6, 0.9, 'sine', 0.08, 0.4);
+      tone(392, 0.9, 'sine', 0.07, 0.42);
+    },
     potion: function () { tone(520, 0.09, 'sine', 0.14, 0, 820, 0.1); tone(780, 0.12, 'sine', 0.12, 0.08, 1100, 0.1); },
     levelup: function () { [523, 659, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0.22, 'square', 0.13, i * 0.09); }); },
     advance: function (jobLine, stage) {

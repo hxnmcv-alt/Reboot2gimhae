@@ -23,9 +23,9 @@
     settings: { bgm: 0.55, sfx: 0.8, fx: 1, orientation: 'auto', layout: { preset: 'default' } },
     serverId: 1, zoneKind: 'safe', zone: null, player: null,
     buffs: { atk: { v: 0, until: 0 }, spd: { v: 0, until: 0 } },
-    enemies: [], dummies: [], effects: [], popups: [], particles: [], orbs: [], shots: [], pending: [], rings: [],
+    enemies: [], dummies: [], effects: [], popups: [], particles: [], orbs: [], shots: [], pending: [], rings: [], decals: [],
     pet: { x: 0, y: 0, dir: 1, def: null },
-    time: 0, cam: null, shake: 0, flash: 0,
+    time: 0, cam: null, shake: 0, flash: 0, hitStop: 0,
     portalDwell: 0, portalCooldown: 0, activePortal: null,
     dummyTotal: 0, dummyRecent: [], dummyLastHit: -99, dummyWindowStart: 0, dummyBest: 0,
     dead: false, deadTimer: 0, lastHurt: -99,
@@ -41,7 +41,33 @@
     lastSkill: null, lastAttackT: 0, chat: { open: false, bubble: null },
     fanfare: null,
     layoutEditing: null, layoutEditItems: null, ctrlScale: 1, joyR: 52, joyKnobMax: 42, splashDone: false, tutCache: '',
+    serverConfig: {}, serverConfigAt: 0, serverConfigBusy: false, serverConfigDirtyUntil: 0, serverCloseNoticed: false,
+    admin: { filter: 'all', target: null, players: [], lastRefresh: 0, lastConfigRefresh: 0 },
+    giftsApplied: [], giftBannerTimer: null, giftBusy: false,
   };
+
+  /* v7: 회전/프레임 모드에서도 올바른 로컬(스테이지) 좌표계를 제공 */
+  function getLocalViewport() {
+    const b = document.body;
+    if (b && b.classList.contains('rot-landscape')) return { w: window.innerHeight, h: window.innerWidth };
+    if (b && b.classList.contains('frame-portrait')) {
+      const r = b.getBoundingClientRect();
+      return { w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)) };
+    }
+    return { w: window.innerWidth, h: window.innerHeight };
+  }
+  function localPointer(e) {
+    const b = document.body;
+    if (b && b.classList.contains('rot-landscape')) {
+      // body.rot-landscape: local (x, y) -> viewport (innerWidth - y, x)
+      return { x: e.clientY, y: window.innerWidth - e.clientX };
+    }
+    if (b && b.classList.contains('frame-portrait')) {
+      const r = b.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    return { x: e.clientX, y: e.clientY };
+  }
 
   /* ============================================= v5: 컨트롤 배치 프리셋 */
   const CTRL_DEFS = {
@@ -91,17 +117,23 @@
     const p = LAYOUT_PRESETS[(lay && lay.preset) || 'default'] || LAYOUT_PRESETS.default;
     return { scale: p.scale || 1, items: p.items };
   }
-  function layoutScaleForPreset(preset, base) {
-    const narrow = (window.innerWidth || 390) <= 430;
-    if (!narrow) return base;
-    const f = preset === 'wide' ? 0.8 : preset === 'compact' ? 0.9 : 0.86;
+  function layoutScaleForPreset(preset, base, vp) {
+    vp = vp || getLocalViewport();
+    let f = 1;
+    if (vp.h <= 460) {
+      // 모바일 가로(네이티브 844x390 & 회전 가로 390x844 모두): 컴팩트 스케일
+      f = preset === 'wide' ? 0.76 : preset === 'compact' ? 0.8 : 0.8;
+    } else if (vp.w <= 430) {
+      f = preset === 'wide' ? 0.8 : preset === 'compact' ? 0.9 : 0.86;
+    }
     return base * f;
   }
   function applyControlLayout() {
     const lay = getActiveLayout();
     const preset = (G.settings.layout && G.settings.layout.preset) || 'default';
     const base = G.layoutEditing ? (G.layoutEditBaseScale || 1) : (lay.scale || 1);
-    const scale = layoutScaleForPreset(G.layoutEditing ? 'default' : preset, base);
+    const vp = getLocalViewport();
+    const scale = layoutScaleForPreset(G.layoutEditing ? 'default' : preset, base, vp);
     G.ctrlScale = scale;
     CTRL_KEYS.forEach(function (k) {
       const el = $(CTRL_DEFS[k].sel.slice(1)); if (!el) return;
@@ -161,7 +193,16 @@
     if (phys === 'portrait' && want === 'landscape') b.classList.add('rot-landscape');
     else if (phys === 'landscape' && want === 'portrait') b.classList.add('frame-portrait');
     b.dataset.phys = phys;
+    // v7: 실제 로컬 스테이지 크기 기준으로 UI 클래스/변수 동기화 (회전 가로에서도 미디어쿼리 한계 보완)
+    const lvp = getLocalViewport();
+    b.classList.toggle('landscape-ui', lvp.w >= lvp.h);
+    b.classList.toggle('portrait-ui', lvp.w < lvp.h);
+    b.classList.toggle('compact-h', lvp.h <= 560);
+    b.classList.toggle('tiny-h', lvp.h <= 430);
+    document.documentElement.style.setProperty('--lvw', lvp.w + 'px');
+    document.documentElement.style.setProperty('--lvh', lvp.h + 'px');
     updateOrientButtons();
+    applyControlLayout();
     if (R.resize) R.resize();
   }
   function setOrientation(mode) {
@@ -201,6 +242,7 @@
       pvp: { rating: 1000, wins: 0, losses: 0, streak: 0, best: 1000 },
       tutorial: { active: true, step: 0, moved: 0, hits: 0, done: false, skipped: false },
       serverId: 1, sound: true, created: Date.now(), savedAt: Date.now(),
+      adminDmgMult: 1, adminHpMult: 1, expBuff: { v: 0, until: 0 },
     };
   }
   function normalizeSave(a) {
@@ -218,6 +260,10 @@
     a.quest = Object.assign({}, def.quest, a.quest || {}); a.quest.doneIds = a.quest.doneIds || [];
     a.stats = Object.assign({}, def.stats, a.stats || {});
     a.pvp = Object.assign({}, def.pvp, a.pvp || {});
+    if (typeof a.adminDmgMult !== 'number' || !isFinite(a.adminDmgMult) || a.adminDmgMult <= 0) a.adminDmgMult = 1;
+    if (typeof a.adminHpMult !== 'number' || !isFinite(a.adminHpMult) || a.adminHpMult <= 0) a.adminHpMult = 1;
+    if (!a.expBuff || typeof a.expBuff !== 'object') a.expBuff = { v: 0, until: 0 };
+    a.expBuff.v = Math.max(0, Number(a.expBuff.v) || 0); a.expBuff.until = Number(a.expBuff.until) || 0;
     if (typeof a.level !== 'number' || a.level < 1) a.level = 1;
     a.level = Math.min(CFG.MAX_LEVEL, Math.floor(a.level));
     if ([1, 2, 3].indexOf(a.serverId) < 0) a.serverId = 1;
@@ -280,15 +326,17 @@
     let petDef = null;
     if (acc.pet && PET_BY_ID[acc.pet] && acc.inv.pets[acc.pet]) { petDef = PET_BY_ID[acc.pet]; pet = petDef.bonus; }
     const sa = acc.spAlloc;
+    const adminHpMult = Math.max(0.1, Number(acc.adminHpMult) || 1);
+    const adminDmgMult = Math.max(0.1, Number(acc.adminDmgMult) || 1);
     const atk = base.atk * lvF * atkM * (1 + sa.atk * 0.01) * (1 + (atkPct + pet.atkPct) / 100);
-    const hpMax = Math.round(base.hp * lvF * hpM * (1 + sa.hp * 0.015) * (1 + (hpPct + pet.hpPct) / 100));
+    const hpMax = Math.round(base.hp * lvF * hpM * (1 + sa.hp * 0.015) * (1 + (hpPct + pet.hpPct) / 100) * adminHpMult);
     const mpMax = Math.round(base.mp * (1 + 0.07 * (acc.level - 1)) * mpM * (1 + (mpPct + (pet.mpPct || 0)) / 100));
     const crit = Math.round((base.crit + critAdd + sa.crit * 0.25 + critGear + pet.crit) * 10) / 10;
     const def = Math.round((base.def + defAdd + sa.def * 1.5 + defGear + pet.def) * (1 + defPct / 100));
     const spd = Math.min(2.5, base.spd + spdAdd + sa.spd * 0.004 + (spdPct + pet.spdPct) / 100);
     const critDmg = base.critDmg + (node.stage >= 2 ? 0.15 : 0) + ((specialStage(node) || 0) >= 1 ? (specialStage(node) || 0) * 0.06 : 0) + (petDef && petDef.tier === 'myth' ? 0.15 : petDef && petDef.tier === 'legend' ? 0.08 : 0);
     const atkSpeed = 1 + Math.max(0, spd - base.spd) * 1.0 + (node.stage >= 1 ? 0.06 * node.stage : 0);
-    const H = { node: node, petDef: petDef, atk: atk, hpMax: hpMax, mpMax: mpMax, crit: crit, def: def, spd: spd, critDmg: critDmg, atkSpeed: atkSpeed, moveSpeed: 226 * spd, caracal: hasCaracal, doge: hasDoge };
+    const H = { node: node, petDef: petDef, atk: atk, hpMax: hpMax, mpMax: mpMax, crit: crit, def: def, spd: spd, critDmg: critDmg, atkSpeed: atkSpeed, moveSpeed: 226 * spd, caracal: hasCaracal, doge: hasDoge, dmgMult: adminDmgMult, hpMult: adminHpMult };
     if (acc.hp == null) acc.hp = hpMax;
     if (acc.mp == null) acc.mp = mpMax;
     acc.hp = clamp(acc.hp, 0, hpMax); acc.mp = clamp(acc.mp, 0, mpMax);
@@ -340,7 +388,7 @@
     if (name === 'title') { renderTitle(); Online.stop(); }
     if (name === 'create') { Online.stop(); renderCreate(); }
     if (name === 'login') { Online.stop(); $('loginError').textContent = ''; setTimeout(function () { try { $('inpLoginId').focus(); } catch (e) { } }, 60); }
-    if (name === 'server') renderServerScreen();
+    if (name === 'server') { renderServerScreen(); ServerConfig.refresh(); }
   }
 
   function renderTitle() {
@@ -526,6 +574,7 @@
       return {
         t: now, ts: now, clientId: clientId,
         name: acc.name, lv: acc.level, level: acc.level,
+        studentId: String(acc.studentId || G.accountId || ''), accId: String(G.accountId || acc.studentId || ''),
         jobId: acc.nodeId || acc.jobId || 'sword', stage: node.stage || 0,
         petId: acc.pet || null,
         specialAcc: (acc.equipped && acc.equipped.special) || null,
@@ -621,7 +670,7 @@
       if (countTimer) return;
       // 서버 선택 화면 · 서버 변경 모달이 열려 있으면 3초마다 3개 서버의 실시간 접속자 갱신
       countTimer = setInterval(function () {
-        if (G.screen === 'server' || G.modalOpen === 'modalServer') refresh();
+        if (G.screen === 'server' || G.modalOpen === 'modalServer') { refresh(); ServerConfig.refresh(); }
       }, 3000);
     }
     /* 매 프레임: 원격 플레이어 위치 보간 + 스킬/공격/말풍선 타이머 감소 */
@@ -681,6 +730,7 @@
       const wrap = $(id); if (!wrap) return;
       Array.prototype.forEach.call(wrap.querySelectorAll('.server-card'), function (card) {
         const sid = +card.dataset.sid; const box = card.querySelector('.sc-online'); if (!box) return;
+        if (!ServerConfig.isOpen(sid)) return; // 닫힌 서버는 점검 중 UI 유지
         box.classList.toggle('db-on', conn);
         box.innerHTML = '<i></i>' + (conn ? ('실시간 접속자: ' + fmtNum(Online.counts[sid] || 0) + '명') : '실시간 접속자: DB 미연결 (로컬 플레이)');
       });
@@ -688,15 +738,172 @@
     const ho = $('hudOnline');
     if (ho) setText(ho, conn ? ('👥 ' + fmtNum(Online.counts[G.serverId] || 0) + '명') : '👥 로컬');
   }
+
+  /* ===================================================== v7: 서버 열기 / 닫기
+     Firebase /serverConfig/{serverId}.json = { open: boolean, notice: string } */
+  const ServerConfig = (function () {
+    function norm(data) {
+      const out = {};
+      SERVERS.forEach(function (s) {
+        const raw = data && data[s.id] ? data[s.id] : null;
+        out[s.id] = { open: !(raw && raw.open === false), notice: raw && raw.notice ? String(raw.notice).slice(0, 120) : '' };
+      });
+      return out;
+    }
+    function ensureLocal() {
+      if (!G.serverConfig || !G.serverConfig[1]) G.serverConfig = norm(null);
+      return G.serverConfig;
+    }
+    function isOpen(sid) { ensureLocal(); const c = G.serverConfig[sid]; return !c || c.open !== false; }
+    function noticeOf(sid) { ensureLocal(); const c = G.serverConfig[sid]; return c && c.notice ? c.notice : ''; }
+    function refresh() {
+      if (!onlineConnected()) { ensureLocal(); return Promise.resolve(ensureLocal()); }
+      if (G.serverConfigBusy) return Promise.resolve(ensureLocal());
+      // v7: 방금 로컬에서 서버 설정을 변경한 직후에는 폴링 응답이 최신 입력을 덮어쓰지 않도록 잠시 유지
+      if (G.modalOpen === 'modalAdmin' && Date.now() < (G.serverConfigDirtyUntil || 0)) return Promise.resolve(ensureLocal());
+      G.serverConfigBusy = true;
+      return fbGet('/serverConfig.json').then(function (data) {
+        G.serverConfigBusy = false; G.serverConfigAt = Date.now(); G.serverConfig = norm(data);
+        applyOnlineUI();
+        if (G.screen === 'server') renderServerScreen();
+        if (G.modalOpen === 'modalServer') renderServerModal();
+        if (G.modalOpen === 'modalAdmin') renderAdminServers();
+        checkCurrentServerOpen();
+        return G.serverConfig;
+      });
+    }
+    function setServer(sid, open, notice) {
+      ensureLocal();
+      G.serverConfig[sid] = { open: !!open, notice: String(notice || '').slice(0, 120) };
+      G.serverConfigAt = Date.now(); G.serverConfigDirtyUntil = Date.now() + 1800;
+      return fbPut('/serverConfig/' + sid + '.json', { open: !!open, notice: G.serverConfig[sid].notice, updatedAt: Date.now(), updatedBy: G.acc ? G.acc.name : '' });
+    }
+    function checkCurrentServerOpen() {
+      if (G.screen !== 'game' || !G.acc || !G.serverId) return;
+      if (isOpen(G.serverId)) { G.serverCloseNoticed = false; return; }
+      const sv = SERVER_BY_ID[G.serverId];
+      if (isSpecialAccount(G.acc)) {
+        if (!G.serverCloseNoticed) {
+          G.serverCloseNoticed = true;
+          toast('🔧 <b>' + sv.title + ' ' + sv.name + '</b>이(가) 닫혔지만 관리자 권한으로 접속을 유지합니다.', 'gold', 2800);
+        }
+        return;
+      }
+      // 일반 플레이어: 알림 후 서버 선택 화면으로 복귀
+      if (G.serverCloseNoticed) return;
+      G.serverCloseNoticed = true;
+      Online.stop(); closeAllModals(); closeDialogue(); G.dead = false;
+      showScreen('server');
+      SFX.deny();
+      const notice = noticeOf(G.serverId);
+      toast('🚧 <b>' + sv.title + ' ' + sv.name + '</b>이(가) <b>점검 중 (닫힘)</b> 상태가 되었습니다.' + (notice ? '<br><span style="opacity:.88">' + esc(notice) + '</span>' : '') + '<br>서버 선택 화면으로 이동했습니다.', 'bad', 4600);
+    }
+    return { norm: norm, ensureLocal: ensureLocal, isOpen: isOpen, noticeOf: noticeOf, refresh: refresh, setServer: setServer, checkCurrentServerOpen: checkCurrentServerOpen };
+  })();
+
+  /* ===================================================== v7: 실시간 지원/선물
+     Firebase /gifts/{대상학번}/{giftId}.json → 대상 클라이언트가 폴링 후 즉시 적용·삭제 */
+  const GiftService = (function () {
+    function myUrl() { return fbUrl('/gifts/' + encodeURIComponent(String(G.accountId || '')) + '.json'); }
+    function send(targetId, gift) {
+      if (!onlineConnected() || !G.acc) return Promise.resolve(false);
+      const tid = String(targetId || '').trim(); if (!tid) return Promise.resolve(false);
+      const gid = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      const body = Object.assign({ id: gid, targetId: tid, from: String(G.accountId || ''), fromName: G.acc.name || '', at: Date.now() }, gift);
+      return fbPut('/gifts/' + encodeURIComponent(tid) + '/' + gid + '.json', body).then(function () { return true; });
+    }
+    function showBanner(html, color) {
+      const el = $('giftBanner'), tx = $('giftBannerText'); if (!el || !tx) return;
+      tx.innerHTML = html; el.style.setProperty('--gbc', color || '#ffd24a');
+      el.classList.remove('hidden', 'go'); void el.offsetWidth; el.classList.add('go');
+      document.body.classList.add('gift-on');
+      clearTimeout(G.giftBannerTimer);
+      G.giftBannerTimer = setTimeout(function () { el.classList.remove('go'); document.body.classList.remove('gift-on'); setTimeout(function () { el.classList.add('hidden'); }, 420); }, 3800);
+    }
+    function applyOne(gift) {
+      const acc = G.acc; if (!acc || !gift || typeof gift !== 'object') return;
+      const kind = gift.kind || gift.type;
+      const fromTxt = gift.fromName ? esc(gift.fromName) + ' 님' : '관리자';
+      if (kind === 'exp') {
+        const pct = Math.max(10, Math.min(1000, Math.round(Number(gift.percent) || 100)));
+        const mins = Math.max(1, Math.min(180, Math.round(Number(gift.minutes) || 10)));
+        const cur = acc.expBuff || (acc.expBuff = { v: 0, until: 0 });
+        acc.expBuff = { v: Math.max(Number(cur.v) || 0, pct / 100), until: Math.max(Number(cur.until) || 0, Date.now() + mins * 60000) };
+        G.giftsApplied.push({ kind: kind, percent: pct, minutes: mins, from: gift.fromName || '', at: Date.now() });
+        showBanner('⚡ <b>경험치 +' + pct + '% 버프</b> ' + mins + '분 지급! <span class="gb-from">— ' + fromTxt + '</span>', '#ffd24a');
+        toast('🎁 <b>' + fromTxt + '</b>의 지원! ⚡ 경험치 +' + pct + '% (' + mins + '분)', 'lvl', 3600);
+        SFX.gift();
+        if (G.player && G.zone) { burst(G.player.x, G.player.y - 40, '#ffe066', 34, 340, 9, true); addEffect({ kind: 'levelup', x: G.player.x, y: G.player.y + 10, color: '#ffe066', dur: 1.2 }); flash(0.3); }
+      } else if (kind === 'gold') {
+        const amt = Math.max(1, Math.min(999999999, Math.round(Number(gift.amount) || 100000)));
+        acc.gold = (Number(acc.gold) || 0) + amt;
+        G.giftsApplied.push({ kind: kind, amount: amt, from: gift.fromName || '', at: Date.now() });
+        showBanner('🪙 <b>골드 +' + fmtNum(amt) + ' G</b> 지원 도착! <span class="gb-from">— ' + fromTxt + '</span>', '#ffcf3f');
+        toast('🎁 <b>' + fromTxt + '</b>의 지원! 🪙 골드 +' + fmtNum(amt) + ' G', 'gold', 3400);
+        SFX.gift(); SFX.coin();
+        if (G.player) { burst(G.player.x, G.player.y - 30, '#ffd24a', 30, 320, 8, true); popup(G.player.x, G.player.y - 130, '+' + fmtNum(amt) + ' G', '#ffd24a', 30, false, null); }
+      } else if (kind === 'pet') {
+        const pdef = PET_BY_ID[gift.petId]; if (!pdef) return;
+        acc.inv.pets[pdef.id] = (acc.inv.pets[pdef.id] || 0) + 1;
+        let eq = false; if (!acc.pet) { acc.pet = pdef.id; eq = true; if (G.player) G.pet.def = pdef; }
+        computeHero();
+        G.giftsApplied.push({ kind: kind, petId: pdef.id, petName: pdef.name, from: gift.fromName || '', at: Date.now() });
+        const tc = PET_TIERS[pdef.tier].color;
+        showBanner('🐾 <b>' + pdef.name + '</b> (' + PET_TIERS[pdef.tier].name + ') 증정! ' + (eq ? '자동 장착!' : '보유 펫에 추가!') + ' <span class="gb-from">— ' + fromTxt + '</span>', tc);
+        toast('🎁 <b>' + fromTxt + '</b>의 선물! 🐾 <b>' + pdef.name + '</b> (' + PET_TIERS[pdef.tier].name + ' 등급)', 'gold', 3400);
+        SFX.gift();
+        if (G.player) { burst(G.player.x, G.player.y - 40, tc, 38, 360, 9, true); addEffect({ kind: 'spark', x: G.player.x, y: G.player.y - 50, color: tc, radius: 80, dur: 0.4, seed: Math.random() * 6 }); }
+        if (G.modalOpen === 'modalPet') renderPetModal();
+      } else if (kind === 'acc') {
+        const a = ACC_BY_ID[gift.accId]; if (!a) return;
+        let added = false; if (!acc.inv.accessories.includes(a.id)) { acc.inv.accessories.push(a.id); added = true; }
+        let eq = false; if (!acc.equipped[a.slot]) { acc.equipped[a.slot] = a.id; eq = true; }
+        computeHero();
+        G.giftsApplied.push({ kind: kind, accId: a.id, accName: a.name, from: gift.fromName || '', at: Date.now() });
+        showBanner('💍 <b>' + a.name + '</b> 증정! ' + (eq ? '자동 장착!' : '가방에 추가!') + ' <span class="gb-from">— ' + fromTxt + '</span>', a.color);
+        toast('🎁 <b>' + fromTxt + '</b>의 선물! 💍 <b>' + a.name + '</b>' + (added ? '' : ' (이미 보유)'), 'gold', 3400);
+        SFX.gift();
+        if (G.player) { burst(G.player.x, G.player.y - 40, a.color, 38, 360, 9, true); }
+        if (G.modalOpen === 'modalBag') renderBag();
+        syncSkillsHud();
+      } else return;
+      saveAcc();
+      if (G.modalOpen === 'modalChar') renderCharModal();
+    }
+    function poll() {
+      if (!onlineConnected() || !G.accountId || G.giftBusy) return Promise.resolve(0);
+      G.giftBusy = true;
+      try {
+        return fetch(myUrl(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+          G.giftBusy = false;
+          if (!data || typeof data !== 'object') return 0;
+          let n = 0;
+          Object.keys(data).forEach(function (k) {
+            const g = data[k];
+            try { if (g && typeof g === 'object') { applyOne(g); n++; } } catch (e) { console.error(e); }
+            fbDelete('/gifts/' + encodeURIComponent(String(G.accountId)) + '/' + encodeURIComponent(k) + '.json');
+          });
+          return n;
+        }).catch(function () { G.giftBusy = false; return 0; });
+      } catch (e) { G.giftBusy = false; return Promise.resolve(0); }
+    }
+    return { send: send, poll: poll, applyOne: applyOne, showBanner: showBanner };
+  })();
+
   function serverCardHtml(server, selected, currentId) {
     const s = server; const conn = onlineConnected();
+    const open = ServerConfig.isOpen(s.id); const notice = ServerConfig.noticeOf(s.id); const isAdmin = isSpecialAccount(G.acc);
     const onlineTxt = conn ? ('실시간 접속자: ' + fmtNum(Online.counts[s.id] || 0) + '명') : '실시간 접속자: DB 미연결 (로컬 플레이)';
-    return '<div class="server-card' + (selected ? ' sel' : '') + '" data-sid="' + s.id + '" style="--sc:' + s.color + ';--sc2:' + s.accent + '" role="button" tabindex="0">' +
+    const statusHtml = open
+      ? '<div class="sc-online' + (conn ? ' db-on' : '') + '"><i></i>' + onlineTxt + '</div>'
+      : '<div class="sc-closed-tag">🚧 점검 중 (닫힘)</div>' + (notice ? '<div class="sc-closed-notice">' + esc(notice) + '</div>' : '') +
+        '<div class="sc-online sc-online-off"><i></i>' + (isAdmin ? '🔧 관리자 입장 가능' : '현재 입장 불가') + (conn ? ' · 접속자 ' + fmtNum(Online.counts[s.id] || 0) + '명' : '') + '</div>';
+    return '<div class="server-card' + (selected ? ' sel' : '') + (open ? '' : ' closed') + '" data-sid="' + s.id + '" style="--sc:' + s.color + ';--sc2:' + s.accent + '" role="button" tabindex="0">' +
       '<div class="sc-top"><div class="sc-title">' + s.title + '</div><div class="sc-name">' + s.name + '</div></div>' +
       (currentId === s.id ? '<span class="sc-here">현재 서버</span>' : '') +
       '<div class="sc-tag">' + s.tag + '</div><div class="sc-desc">' + s.desc + '</div>' +
       '<div class="sc-buff">' + s.buffText + '</div>' +
-      '<div class="sc-online' + (conn ? ' db-on' : '') + '"><i></i>' + onlineTxt + '</div>' +
+      statusHtml +
       '<div class="sc-players">보스: ' + (MONSTERS[s.boss] ? MONSTERS[s.boss].name : '-') + ' · 최종 보스: 구산중 원혼왕</div></div>';
   }
   function renderServerScreen() {
@@ -704,11 +911,21 @@
     const node = JOBS[acc.nodeId];
     $('serverAccount').innerHTML = '내 캐릭터: <b>Lv.' + acc.level + ' ' + esc(acc.name) + '</b> · <b>' + esc(node.name) + '</b> · 🪙 ' + fmtNum(acc.gold) + ' · 🐾 ' + H0PetName(acc) + ' <span style="margin-left:auto;color:#2f6a3a;font-size:12px">모든 서버 100% 공유</span>';
     if (!G.selServer || !SERVER_BY_ID[G.selServer]) G.selServer = acc.serverId || 1;
+    if (!ServerConfig.isOpen(G.selServer) && !isSpecialAccount(acc)) { const alt = SERVERS.find(function (s) { return ServerConfig.isOpen(s.id); }); if (alt) G.selServer = alt.id; }
     $('serverCards').innerHTML = SERVERS.map(function (s) { return serverCardHtml(s, s.id === G.selServer, acc.serverId); }).join('');
-    applyOnlineUI();
-    Online.refresh();
+    const selOpen = ServerConfig.isOpen(G.selServer); const canEnter = selOpen || isSpecialAccount(acc);
+    const enterBtn = $('btnServerEnter'); enterBtn.disabled = !canEnter; enterBtn.textContent = canEnter ? (selOpen ? '이 서버로 접속 →' : '🔧 관리자로 점검 입장 →') : '🚧 점검 중 (닫힘)';
+    applyOnlineUI(); Online.refresh();
     Array.prototype.forEach.call($('serverCards').querySelectorAll('.server-card'), function (el) {
-      el.addEventListener('click', function () { G.selServer = +el.dataset.sid; SFX.click(); renderServerScreen(); });
+      el.addEventListener('click', function () {
+        const sid = +el.dataset.sid;
+        if (!ServerConfig.isOpen(sid) && !isSpecialAccount(G.acc)) {
+          const sv = SERVER_BY_ID[sid]; const notice = ServerConfig.noticeOf(sid);
+          SFX.deny(); toast('🚧 <b>' + sv.title + ' ' + sv.name + '</b>은(는) <b>점검 중 (닫힘)</b>입니다.' + (notice ? '<br>' + esc(notice) : ''), 'bad', 2600);
+          return;
+        }
+        G.selServer = sid; SFX.click(); renderServerScreen();
+      });
     });
   }
   function H0PetName(acc) { return acc.pet && PET_BY_ID[acc.pet] ? PET_BY_ID[acc.pet].name : '펫 없음'; }
@@ -724,7 +941,7 @@
   }
   function enterGame(serverId, mode, fromKind) {
     let acc = G.acc;
-    acc.serverId = serverId; G.serverId = serverId;
+    acc.serverId = serverId; G.serverId = serverId; G.serverCloseNoticed = false;
     computeHero();
     G.player = buildPlayerState();
     G.buffs = { atk: { v: 0, until: 0 }, spd: { v: 0, until: 0 } };
@@ -737,6 +954,7 @@
     $('btnSound').textContent = acc.sound !== false ? '🔊' : '🔇';
     SFX.setEnabled(acc.sound !== false);
     Online.start(serverId);
+    ServerConfig.refresh(); GiftService.poll();
     syncPvpProfile(); refreshPvpRemote();
     toast('🌐 <b>' + sv.title + ' ' + sv.name + '</b>에 접속했습니다 · ' + G.zone.name + (G.zone.subtitle ? ' (' + G.zone.subtitle + ')' : ''), 'good', 2600);
     if (tutorialActive()) { G.tutCache = ''; syncTutorial(); setTimeout(function () { if (tutorialActive()) toast('🎓 <b>튜토리얼 시작!</b> 안내를 따라 Lv.1 → Lv.5까지 성장해 보세요. (언제든 스킵 가능)', 'gold', 3000); }, 900); }
@@ -755,7 +973,7 @@
     const acc = G.acc;
     G.zoneKind = kind;
     G.zone = buildZone(G.serverId, kind);
-    G.effects = []; G.popups = []; G.particles = []; G.orbs = []; G.shots = []; G.pending = []; G.rings = [];
+    G.effects = []; G.popups = []; G.particles = []; G.orbs = []; G.shots = []; G.pending = []; G.rings = []; G.decals = [];
     G.enemies = []; G.dummies = [];
     G.portalDwell = 0; G.portalCooldown = 1.0; G.activePortal = null;
     G.dummyTotal = 0; G.dummyRecent = []; G.dummyLastHit = -99; G.dummyBest = 0;
@@ -873,6 +1091,12 @@
 
   /* ---------------------------------------------------------- fx utils */
   function addEffect(o) { if (o.t === undefined) o.t = 0; G.effects.push(o); return o; }
+  function addDecal(o) {
+    if (G.settings.fx <= 0.02) return null;
+    if (o.t === undefined) o.t = 0; if (!o.dur) o.dur = 6;
+    G.decals.push(o); if (G.decals.length > 28) G.decals.shift();
+    return o;
+  }
   function popup(x, y, text, color, size, crit, label, extra) {
     const o = { x: x, y: y, text: String(text), color: color || '#fff36b', size: size || 30, crit: !!crit, label: label || null, t: 0, dur: 0.92, rise: 78, drift: rand(-18, 18), tilt: rand(-0.1, 0.1) };
     if (extra) Object.assign(o, extra);
@@ -896,7 +1120,7 @@
   }
   function rollDamage(baseMult, sk) {
     const H = G.H; const now = G.time;
-    let dmg = H.atk * baseMult * rand(0.92, 1.08);
+    let dmg = H.atk * baseMult * rand(0.92, 1.08) * (H.dmgMult || 1);
     if (now < G.buffs.atk.until) dmg *= 1 + G.buffs.atk.v;
     let crit = Math.random() * 100 < H.crit + ((sk && sk.critBonus) || 0);
     if (crit) dmg *= H.critDmg;
@@ -908,6 +1132,8 @@
     if (e.deadT > 0 || e.hp <= 0) return;
     amount = Math.max(1, Math.round(amount));
     e.hp -= amount; e.hitFlash = 0.14; e.hpShowT = 3;
+    if (crit) { G.hitStop = Math.max(G.hitStop, 0.032); addEffect({ kind: 'critBurst', x: e.x, y: e.y - 44 * e.def.scale, color: (opts && opts.fxColor) || (sk && sk.color) || '#ffe066', dur: 0.36, seed: Math.random() * 6 }); }
+    else if (sk && (sk.mult || 0) >= 2.5) { G.hitStop = Math.max(G.hitStop, 0.02); }
     G.acc.stats.totalDmg += amount;
     tutorialEvent('hit', 1);
     const top = e.y - 78 * e.def.scale - (e.def.tier === 'boss' ? 40 : 0);
@@ -930,6 +1156,7 @@
     if (dps > G.dummyBest) G.dummyBest = dps;
     if (dps > (acc.stats.bestDps || 0)) acc.stats.bestDps = Math.round(dps);
     d.flash = 0.16; d.wobble = Math.max(d.wobble, crit ? 1.2 : 0.85); d.hp -= amount; d.resetT = 1.6;
+    if (crit) { G.hitStop = Math.max(G.hitStop, 0.028); addEffect({ kind: 'critBurst', x: d.x, y: d.y - 112, color: (sk && sk.color) || '#ffe066', dur: 0.34, seed: Math.random() * 6 }); }
     if (d.hp <= 0) { d.hp = d.maxHp; burst(d.x, d.y - 110, '#ffe066', 16, 240, 7); popup(d.x, d.y - 220, '으앙!', '#ffd0d8', 24, false, null); }
     popup(d.x + rand(-46, 46), d.y - 130 + rand(-26, 10), fmtNum(amount), '#fff36b', crit ? 46 : 32, crit, crit ? 'CRITICAL!' : null, { drift: rand(-26, 26), rise: rand(74, 100) });
     addEffect({ kind: 'spark', x: d.x + rand(-18, 18), y: d.y - 110 + rand(-20, 16), color: crit ? '#ffe066' : (sk && sk.color) || '#fff', radius: crit ? 54 : 38, dur: 0.22, seed: Math.random() * 6 });
@@ -953,8 +1180,13 @@
     if (real > 0) addEffect({ kind: 'spark', x: p.x, y: p.y - 50, color: '#8dffb0', radius: 46, dur: 0.3, seed: Math.random() * 6 });
   }
   function addShield(pct, dur) { const p = G.player; const H = G.H; p.shield = Math.max(p.shield, Math.round(H.hpMax * pct)); p.shieldUntil = G.time + (dur || 6); }
+  function expBuffMult() {
+    const eb = G.acc && G.acc.expBuff;
+    return (eb && Date.now() < eb.until) ? (1 + Math.max(0, Number(eb.v) || 0)) : 1;
+  }
   function addExp(amount) {
     const acc = G.acc; if (!acc || acc.level >= CFG.MAX_LEVEL) return;
+    amount = Math.round(amount * expBuffMult());
     acc.exp += amount; let leveled = 0;
     while (acc.level < CFG.MAX_LEVEL && acc.exp >= expNeed(acc.level)) { acc.exp -= expNeed(acc.level); acc.level += 1; acc.sp += CFG.SP_PER_LEVEL; leveled++; }
     if (acc.level >= CFG.MAX_LEVEL) acc.exp = 0;
@@ -1226,6 +1458,11 @@
   function executeSkill(sk, dir, primary) {
     const p = G.player; const now = G.time;
     const ox = p.x, oyBase = p.y - 26; const t = sk.type;
+    const fxOn = G.settings.fx > 0.05;
+    if (fxOn) {
+      addDecal({ kind: 'rune', x: p.x, y: p.y, radius: Math.max(52, Math.min(118, (sk.radius || sk.range || 90) * 0.5)), color: sk.color, dur: 0.85, rot: dir });
+      addEffect({ kind: 'spellCircle', x: p.x, y: p.y - 6, radius: Math.max(44, Math.min(100, (sk.radius || 90) * 0.5)), color: sk.color, dur: 0.46 });
+    }
     const selfTargets = function () { const tp = targetPoint(primary.t, primary.k); return { x: tp.x, y: tp.y }; };
     if (t === 'slash' || t === 'uppercut') {
       const targets = targetsInCone(ox, p.y, dir, sk.arc, sk.range);
@@ -1250,9 +1487,10 @@
       }
     } else if (t === 'spin') {
       const targets = targetsInCircle(p.x, p.y - 26, sk.radius);
-      addEffect({ kind: 'spin', x: p.x, y: p.y - 26, dir: dir, radius: sk.radius, color: sk.color, dur: 0.38 });
+      addEffect({ kind: 'spin', x: p.x, y: p.y - 26, dir: dir, radius: sk.radius, color: sk.color, dur: 0.42 });
+      if (fxOn) addDecal({ kind: 'rune', x: p.x, y: p.y, radius: sk.radius * 0.72, color: sk.color, dur: 1.5 });
       G.pending.push({ at: now + 0.08, fn: function () { targets.forEach(function (tg) { const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(targetPoint(tg.t, tg.k).y - (p.y - 26), targetPoint(tg.t, tg.k).x - p.x), fxColor: sk.color }, sk); }); } });
-      shake(6);
+      shake(6); burst(p.x, p.y - 20, sk.color, 14, 240, 7, true);
     } else if (t === 'wave') {
       const targets = targetsInCone(ox, p.y, dir, sk.arc, sk.range);
       addEffect({ kind: 'wave', x: ox, y: oyBase, dir: dir, range: sk.range, arc: sk.arc, color: sk.color, dur: 0.42 });
@@ -1266,17 +1504,19 @@
       shake(10);
     } else if (t === 'nova') {
       const targets = targetsInCircle(p.x, p.y - 26, sk.radius);
-      addEffect({ kind: 'nova', x: p.x, y: p.y - 10, radius: sk.radius, color: sk.color, dur: 0.52 });
+      addEffect({ kind: 'nova', x: p.x, y: p.y - 10, radius: sk.radius, color: sk.color, dur: 0.56 });
+      if (fxOn) addDecal({ kind: 'scorch', x: p.x, y: p.y, radius: sk.radius * 0.78, color: sk.color, dur: 5.2 });
       G.pending.push({ at: now + 0.07, fn: function () { targets.forEach(function (tg) { const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(targetPoint(tg.t, tg.k).y - (p.y - 26), targetPoint(tg.t, tg.k).x - p.x), fxColor: sk.color }, sk); }); } });
-      shake(11); burst(p.x, p.y - 20, sk.color, 22, 320, 8, true); SFX.boom();
+      shake(11); burst(p.x, p.y - 20, sk.color, 30, 360, 9, true); SFX.boom();
     } else if (t === 'aoe') {
       let tx, ty;
       if (primary) { const tp = selfTargets(); tx = tp.x; ty = tp.y; } else { tx = ox + Math.cos(dir) * 150; ty = p.y + Math.sin(dir) * 120; }
-      addEffect({ kind: 'aoe', x: ox, y: oyBase, tx: tx, ty: ty, radius: sk.radius, color: sk.color, dur: 0.55, seed: Math.random() * 6 });
+      addEffect({ kind: 'aoe', x: ox, y: oyBase, tx: tx, ty: ty, radius: sk.radius, color: sk.color, dur: 0.58, seed: Math.random() * 6 });
       G.pending.push({ at: now + 0.2, fn: function () {
         const targets = targetsInCircle(tx, ty, sk.radius);
         targets.forEach(function (tg) { const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(targetPoint(tg.t, tg.k).y - ty, targetPoint(tg.t, tg.k).x - tx), fxColor: sk.color }, sk); });
-        burst(tx, ty, sk.color, 20, 340, 8, true); addEffect({ kind: 'impact', x: tx, y: ty, dur: 0.3, color: sk.color });
+        if (fxOn) addDecal({ kind: 'scorch', x: tx, y: ty, radius: sk.radius * 0.78, color: sk.color, dur: 6.2 });
+        burst(tx, ty, sk.color, 26, 380, 9, true); addEffect({ kind: 'impact', x: tx, y: ty, dur: 0.34, color: sk.color });
         shake(12); SFX.boom();
       } });
     } else if (t === 'projectile') {
@@ -1315,7 +1555,8 @@
         G.pending.push({ at: now + dly + 0.28, fn: function () {
           const targets = targetsInCircle(s.x, s.y, sk.radius);
           targets.forEach(function (tg) { const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: Math.atan2(targetPoint(tg.t, tg.k).y - s.y, targetPoint(tg.t, tg.k).x - s.x), fxColor: sk.color }, sk); });
-          burst(s.x, s.y, sk.color, 12, 280, 7, true); SFX.boom(); shake(8);
+          if (fxOn) addDecal({ kind: 'scorch', x: s.x, y: s.y, radius: sk.radius * 0.82, color: sk.color, dur: 5.5 });
+          burst(s.x, s.y, sk.color, 18, 320, 8, true); SFX.boom(); shake(8);
         } });
       });
     } else if (t === 'dashStrike') {
@@ -1341,7 +1582,8 @@
         targets.forEach(function (tg) { const r = rollDamage(sk.mult, sk); applyHit(tg, r.amount, r.crit, { dir: s.dir, fxColor: sk.color }, sk); });
         addEffect({ kind: 'impact', x: s.tx, y: s.ty, dur: 0.3, color: sk.color });
         addEffect({ kind: 'aoe', x: s.tx, y: s.ty, tx: s.tx, ty: s.ty, radius: sk.radius, color: sk.color, dur: 0.3, t: 0.18, seed: Math.random() * 6 });
-        burst(s.tx, s.ty, sk.color, 14, 280, 7, true); shake(6); SFX.boom(); G.shots.splice(i, 1); continue;
+        addDecal({ kind: 'scorch', x: s.tx, y: s.ty, radius: (sk.radius || 80) * 0.72, color: sk.color, dur: 4.8 });
+        burst(s.tx, s.ty, sk.color, 18, 320, 8, true); shake(6); SFX.boom(); G.shots.splice(i, 1); continue;
       }
       s.x += (dx / d) * step; s.y += (dy / d) * step;
       if (s.travel % 60 < step) addEffect({ kind: 'spark', x: s.x, y: s.y, color: sk.color, radius: 22, dur: 0.2, seed: Math.random() * 6 });
@@ -1765,6 +2007,7 @@
 
     for (let i = G.pending.length - 1; i >= 0; i--) { if (G.pending[i].at <= now) { const fn = G.pending[i].fn; G.pending.splice(i, 1); try { fn(); } catch (e) { console.error(e); } } }
     for (let i = G.effects.length - 1; i >= 0; i--) { const e = G.effects[i]; e.t += dt; if (e.t >= e.dur) G.effects.splice(i, 1); }
+    for (let i = G.decals.length - 1; i >= 0; i--) { const dc = G.decals[i]; dc.t += dt; if (dc.t >= dc.dur) G.decals.splice(i, 1); }
     for (let i = G.popups.length - 1; i >= 0; i--) { const q = G.popups[i]; q.t += dt; if (q.t >= q.dur) G.popups.splice(i, 1); }
     for (let i = G.particles.length - 1; i >= 0; i--) { const pt = G.particles[i]; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += pt.gravity * dt; pt.life -= dt; if (pt.life <= 0) G.particles.splice(i, 1); }
 
@@ -1873,7 +2116,7 @@
       pet: G.pet.def ? { def: G.pet.def, x: G.pet.x, y: G.pet.y, dir: G.pet.dir } : null,
       enemies: G.enemies, dummies: G.dummies, adventurers: Online.adventurers(),
       activePortal: G.activePortal, npcMarkers: computeNpcMarkers(),
-      effects: G.effects.concat(ringFx), popups: G.popups, particles: G.particles,
+      effects: G.effects.concat(ringFx), popups: G.popups, particles: G.particles, decals: G.decals,
       orbs: G.orbs.concat(G.shots.map(function (s) { return { x: s.x, y: s.y, r: s.r, color: s.color }; })),
       dummyStats: { total: G.dummyTotal, dps: currentDps(), best: Math.max(G.dummyBest, acc.stats.bestDps || 0) },
       cam: G.cam, shake: G.shake, flash: G.flash,
@@ -1905,10 +2148,17 @@
     $('hudJob').textContent = jt;
   }
   function setCd(el, btn, remain, total) {
+    if (!el) return;
     if (remain > 0.02 && total > 0) {
-      const pct = Math.ceil((remain / total) * 20) * 5;
-      if (el.__cd !== pct) { el.__cd = pct; el.style.background = 'conic-gradient(rgba(8,6,20,0.72) ' + pct + '%, transparent 0)'; btn.classList.add('cool'); }
-    } else if (el.__cd !== 0) { el.__cd = 0; el.style.background = 'none'; btn.classList.remove('cool'); }
+      const frac = clamp(remain / total, 0, 1);
+      const pct = Math.max(1, Math.min(100, Math.round(frac * 100)));
+      const secTxt = remain >= 1 ? String(Math.ceil(remain)) : remain.toFixed(1);
+      if (el.__cd !== pct || el.__sec !== secTxt) {
+        el.__cd = pct; el.__sec = secTxt;
+        el.style.background = 'conic-gradient(rgba(6,4,18,0.8) 0% ' + pct + '%, rgba(255,255,255,0.07) ' + pct + '% 100%)';
+        el.dataset.sec = secTxt; btn.classList.add('cool');
+      }
+    } else if (el.__cd !== 0) { el.__cd = 0; el.__sec = ''; el.style.background = 'none'; el.removeAttribute('data-sec'); btn.classList.remove('cool'); }
   }
   function syncHud() {
     const acc = G.acc; if (!acc) return;
@@ -1940,10 +2190,15 @@
     const chips = [];
     if (now < G.buffs.atk.until) chips.push('<span class="buff-chip">💪 공격력 +' + Math.round(G.buffs.atk.v * 100) + '% · ' + Math.ceil(G.buffs.atk.until - now) + '초</span>');
     if (now < G.buffs.spd.until) chips.push('<span class="buff-chip spd">💨 속도 +' + Math.round(G.buffs.spd.v * 100) + '% · ' + Math.ceil(G.buffs.spd.until - now) + '초</span>');
+    if (acc.expBuff && Date.now() < acc.expBuff.until) chips.push('<span class="buff-chip exp">⚡ 경험치 +' + Math.round(acc.expBuff.v * 100) + '% · ' + Math.ceil((acc.expBuff.until - Date.now()) / 1000) + '초</span>');
+    if ((acc.adminDmgMult || 1) > 1.001) chips.push('<span class="buff-chip admin">⚔ 데미지 ×' + (Math.round(acc.adminDmgMult * 100) / 100) + '</span>');
     if (p.shield > 0) chips.push('<span class="buff-chip shield">🛡 보호막 ' + fmtNum(p.shield) + '</span>');
     if (H.caracal) chips.push('<span class="buff-chip caracal">🐱 카라칼 +1000%</span>');
     if (H.doge) chips.push('<span class="buff-chip caracal">🐶 도지 +127%</span>');
     const bh = chips.join(''); const bs = $('buffStrip'); if (bs.__h !== bh) { bs.__h = bh; bs.innerHTML = bh; }
+    // v7: 특별 계정(10327·10517)에만 관리자 버튼 표시. 일반 계정에는 절대 노출하지 않는다.
+    const admBtn = $('btnAdmin');
+    if (admBtn) { const showAdm = isSpecialAccount(acc); if (admBtn.__show !== showAdm) { admBtn.__show = showAdm; admBtn.classList.toggle('hidden', !showAdm); } }
     const q = QUEST_BY_ID[acc.quest.activeId];
     if (q) {
       const ready = acc.quest.prog >= q.goal;
@@ -2075,7 +2330,7 @@
   });
 
   /* =========================================================== MODALS */
-  const MODAL_IDS = ['modalChar', 'modalBag', 'modalPet', 'modalQuest', 'modalServer', 'modalShop', 'modalGacha', 'modalAdv', 'modalHelp', 'modalSettings', 'modalMap', 'modalPvp'];
+  const MODAL_IDS = ['modalChar', 'modalBag', 'modalPet', 'modalQuest', 'modalServer', 'modalShop', 'modalGacha', 'modalAdv', 'modalHelp', 'modalSettings', 'modalMap', 'modalPvp', 'modalAdmin'];
   function openModal(id) { G.modalOpen = id; if (G.chat.open) closeChat(); $(id).classList.remove('hidden'); }
   function closeModal(id) {
     if (id === 'modalGacha' && G.gacha && G.gacha.stage === 'shake') return;
@@ -2084,6 +2339,230 @@
     if (id === 'modalGacha') { clearGachaTimers(); resetGachaFx(); }
   }
   function closeAllModals() { MODAL_IDS.forEach(function (id) { if ($(id)) $(id).classList.add('hidden'); }); G.modalOpen = null; clearGachaTimers(); resetGachaFx(); }
+
+  /* ===================================================== v7: 관리자 패널
+     특별 계정(10327 황정민 · 10517 이승빈) 전용. 일반 계정은 절대 열 수 없다. */
+  function adminStatus(msg, cls) {
+    const el = $('adminStatus'); if (!el) return;
+    el.textContent = msg || ''; el.className = 'admin-status' + (cls ? ' ' + cls : '');
+    if (msg) { clearTimeout(adminStatus._t); adminStatus._t = setTimeout(function () { if (el.textContent === msg) { el.textContent = ''; el.className = 'admin-status'; } }, 4200); }
+  }
+  function fillAdminSelects() {
+    if (!$('admGrantPet')) return;
+    const petOpts = PETS.map(function (p) { const t = PET_TIERS[p.tier]; return '<option value="' + p.id + '">[' + t.name + '] ' + p.name + '</option>'; }).join('');
+    ['admGrantPet', 'admGiftPet'].forEach(function (id) {
+      const el = $(id); if (!el) return;
+      if (el.__h !== petOpts) { el.innerHTML = petOpts; el.__h = petOpts; el.value = id === 'admGrantPet' ? 'baekho' : 'azure'; }
+    });
+    const accOpts = ACCESSORIES.map(function (a) { return '<option value="' + a.id + '">[' + a.slotName + '] ' + a.name + (a.hidden ? ' ★특별' : '') + '</option>'; }).join('');
+    ['admGrantAcc', 'admGiftAcc'].forEach(function (id) {
+      const el = $(id); if (!el) return;
+      if (el.__h !== accOpts) { el.innerHTML = accOpts; el.__h = accOpts; el.value = id === 'admGrantAcc' ? 'caracalAcc' : 'dogeAcc'; }
+    });
+  }
+  function renderAdminSelf() {
+    const acc = G.acc; if (!acc) return;
+    setText($('adminSelfName'), '— Lv.' + acc.level + ' ' + acc.name + ' (' + acc.studentId + ')');
+    if (document.activeElement !== $('admLevel')) $('admLevel').value = acc.level;
+    if (document.activeElement !== $('admDmgMult')) $('admDmgMult').value = acc.adminDmgMult || 1;
+    if (document.activeElement !== $('admHpMult')) $('admHpMult').value = acc.adminHpMult || 1;
+  }
+  function renderAdminServers(force) {
+    const wrap = $('adminServerList'); if (!wrap) return;
+    ServerConfig.ensureLocal();
+    // 입력 중인 점검 안내 문구는 폴링으로 덮어쓰지 않는다.
+    if (!force && wrap.querySelector && wrap.querySelector('.admin-notice-inp:focus')) return;
+    const sig = SERVERS.map(function (s) { const c = G.serverConfig[s.id] || { open: true, notice: '' }; return s.id + ':' + (c.open ? 1 : 0) + ':' + c.notice; }).join('|');
+    if (!force && wrap.__sig === sig) return;
+    wrap.__sig = sig;
+    wrap.innerHTML = SERVERS.map(function (s) {
+      const c = G.serverConfig[s.id] || { open: true, notice: '' };
+      return '<div class="admin-server-row' + (c.open ? ' open' : ' closed') + '" data-sid="' + s.id + '" style="--sc:' + s.color + '">' +
+        '<div class="asr-info"><div class="asr-title"><span class="asr-badge">' + s.title + '</span> ' + s.name + '</div>' +
+        '<div class="asr-state">' + (c.open ? '🟢 운영 중' : '🔴 점검 중 (닫힘)') + '</div></div>' +
+        '<div class="asr-controls"><input type="text" class="admin-notice-inp" data-sr-notice="' + s.id + '" maxlength="120" placeholder="점검 안내 문구 (예: 점검 중입니다)" value="' + esc(c.notice) + '">' +
+        '<button type="button" class="admin-btn ' + (c.open ? 'danger' : 'green') + '" data-sr-toggle="' + s.id + '">' + (c.open ? '🚧 닫기' : '✅ 열기') + '</button></div></div>';
+    }).join('');
+    Array.prototype.forEach.call(wrap.querySelectorAll('[data-sr-toggle]'), function (btn) {
+      btn.addEventListener('click', function () {
+        const sid = +btn.dataset.srToggle; ServerConfig.ensureLocal();
+        const cur = G.serverConfig[sid] || { open: true, notice: '' };
+        const inp = wrap.querySelector('[data-sr-notice="' + sid + '"]');
+        const notice = inp ? inp.value.trim() : cur.notice;
+        const nextOpen = !cur.open;
+        SFX.click(); btn.disabled = true;
+        ServerConfig.setServer(sid, nextOpen, notice).then(function () {
+          btn.disabled = false; renderAdminServers(true);
+          adminStatus((nextOpen ? '🟢 ' : '🚧 ') + SERVER_BY_ID[sid].title + ' ' + SERVER_BY_ID[sid].name + (nextOpen ? ' 서버를 열었습니다.' : ' 서버를 닫았습니다 (점검 중).'), nextOpen ? 'good' : 'bad');
+          SFX.buy();
+        });
+      });
+    });
+    Array.prototype.forEach.call(wrap.querySelectorAll('[data-sr-notice]'), function (inp) {
+      inp.addEventListener('change', function () {
+        const sid = +inp.dataset.srNotice; const c = G.serverConfig[sid] || { open: true, notice: '' };
+        ServerConfig.setServer(sid, c.open, inp.value.trim()).then(function () { renderAdminServers(true); adminStatus('점검 안내 문구를 저장했습니다.', 'good'); });
+      });
+    });
+  }
+  function adminFetchPlayers() {
+    if (!onlineConnected() || G.screen !== 'game') { G.admin.players = []; return Promise.resolve([]); }
+    return fbGet('/presence.json').then(function (data) {
+      const now = Date.now(); const out = [];
+      if (data && typeof data === 'object') {
+        SERVERS.forEach(function (s) {
+          const dict = data[s.id]; if (!dict || typeof dict !== 'object') return;
+          Object.keys(dict).forEach(function (k) {
+            const p = dict[k]; if (!p || typeof p !== 'object') return;
+            if (now - (p.t || p.ts || 0) >= (CFG.PRESENCE_STALE_MS || 45000)) return;
+            const jobId = p.jobId || 'sword'; const node = JOBS[jobId] || JOBS.sword;
+            out.push({ key: s.id + ':' + k, clientId: k, serverId: s.id, serverLabel: s.title + ' ' + s.name, serverColor: s.color,
+              name: String(p.name || '모험가'), studentId: String(p.studentId || p.accId || ''), level: Number(p.lv || p.level) || 1,
+              jobId: jobId, jobName: node.name, zone: p.zone || 'safe', t: p.t || p.ts || 0 });
+          });
+        });
+      }
+      // v7: 같은 계정의 중복/잔여 presence(서버 이동 직후 옛 기록 등)는 최신 항목만 유지
+      const dedup = {};
+      out.forEach(function (p) {
+        const dk = p.studentId ? ('id:' + p.studentId) : ('anon:' + p.clientId);
+        if (!dedup[dk] || p.t > dedup[dk].t) dedup[dk] = p;
+      });
+      let out2 = Object.keys(dedup).map(function (k) { return dedup[k]; });
+      const identifiedNames = {};
+      out2.forEach(function (p) { if (p.studentId) identifiedNames[p.name] = 1; });
+      out2 = out2.filter(function (p) { return p.studentId || !identifiedNames[p.name]; });
+      out.length = 0;
+      out2.sort(function (a, b) { return a.serverId - b.serverId || b.level - a.level || String(a.name).localeCompare(String(b.name)); }).forEach(function (p) { out.push(p); });
+      G.admin.players = out;
+      if (G.admin.target && !out.some(function (p) { return String(p.studentId) === String(G.admin.target.targetId); })) G.admin.target = null;
+      return out;
+    });
+  }
+  function renderAdminPlayers() {
+    const wrap = $('adminPlayerList'); if (!wrap) return;
+    const filter = G.admin.filter || 'all';
+    const list = (G.admin.players || []).filter(function (p) { return filter === 'all' || p.serverId === G.serverId; });
+    setText($('adminOnlineCount'), '(' + list.length + '명' + (filter === 'cur' ? ' · 현재 서버' : ' · 전체 서버') + ')');
+    if (!list.length) {
+      wrap.innerHTML = '<div class="admin-empty">' + (onlineConnected() ? '현재 접속 중인 플레이어가 없습니다.' : 'Firebase 미연결 상태입니다.') + '</div>';
+    } else {
+      wrap.innerHTML = list.map(function (p, i) {
+        const sel = G.admin.target && String(G.admin.target.targetId) === String(p.studentId);
+        const isMe = String(p.studentId) === String(G.accountId) || p.clientId === Online.clientId;
+        const jc = JOBS[p.jobId] ? JOBS[p.jobId].color : '#ffd24a';
+        return '<button type="button" class="admin-player-row' + (sel ? ' sel' : '') + (isMe ? ' me' : '') + '" data-player="' + i + '">' +
+          '<span class="apr-dot" style="background:' + p.serverColor + '"></span>' +
+          '<span class="apr-name">' + esc(p.name) + (isMe ? ' <em>(나)</em>' : '') + '</span>' +
+          '<span class="apr-id">학번 ' + esc(p.studentId || p.clientId) + '</span>' +
+          '<span class="apr-server" style="background:' + p.serverColor + '">' + esc(p.serverLabel) + '</span>' +
+          '<span class="apr-lv">Lv.' + p.level + '</span>' +
+          '<span class="apr-job" style="color:' + jc + '">' + esc(p.jobName) + '</span>' +
+          '<span class="apr-go">' + (isMe ? '본인' : '선물 ▸') + '</span></button>';
+      }).join('');
+      Array.prototype.forEach.call(wrap.querySelectorAll('[data-player]'), function (btn) {
+        btn.addEventListener('click', function () {
+          const p = list[+btn.dataset.player]; if (!p) return;
+          const tid = p.studentId || p.clientId;
+          if (String(tid) === String(G.accountId)) { adminStatus('자기 자신에게는 선물을 보낼 수 없습니다. (내 캐릭터 조작을 사용하세요)', 'bad'); SFX.deny(); return; }
+          G.admin.target = { targetId: tid, name: p.name, serverId: p.serverId, clientId: p.clientId };
+          SFX.click(); renderAdminPlayers(); renderAdminGiftTarget();
+          adminStatus('🎯 ' + p.name + ' (학번 ' + tid + ') 님을 지원 대상으로 선택했습니다.', 'good');
+        });
+      });
+    }
+  }
+  function renderAdminGiftTarget() {
+    const sec = $('adminGiftSec'); if (!sec) return;
+    const t = G.admin.target;
+    if (!t) { sec.classList.add('hidden'); return; }
+    sec.classList.remove('hidden');
+    setText($('adminGiftTarget'), t.name + ' (학번 ' + t.targetId + ')');
+  }
+  function openAdminModal() {
+    if (!G.acc || !isSpecialAccount(G.acc)) { SFX.deny(); return; }
+    if (G.dead) return;
+    SFX.click(); closeDialogue();
+    G.admin.target = null; G.admin.filter = 'all';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-admin-filter]'), function (b) { b.classList.toggle('on', b.dataset.adminFilter === 'all'); });
+    fillAdminSelects(); renderAdminSelf(); renderAdminServers(true); renderAdminPlayers(); renderAdminGiftTarget();
+    $('admLevel').value = G.acc.level; $('admGold').value = 100000; $('admGiftGold').value = 100000;
+    $('admGiftExpPct').value = 100; $('admGiftExpMin').value = 10;
+    G.admin.players = [];
+    openModal('modalAdmin');
+    ServerConfig.refresh();
+    adminFetchPlayers().then(function () { if (G.modalOpen === 'modalAdmin') renderAdminPlayers(); });
+    adminStatus('관리자 패널이 열렸습니다. 실시간 접속자와 서버 상태를 불러오는 중…', '');
+  }
+  function adminSetLevel() {
+    const acc = G.acc; if (!acc || !isSpecialAccount(acc)) return;
+    const v = clamp(Math.floor(Number($('admLevel').value) || 1), 1, CFG.MAX_LEVEL);
+    acc.level = v; acc.exp = 0; computeHero(); acc.hp = G.H.hpMax; acc.mp = G.H.mpMax;
+    saveAcc(); syncSkillsHud(); renderAdminSelf(); SFX.buy();
+    toast('⚙️ 레벨을 <b>Lv.' + v + '</b>(으)로 설정했습니다.', 'gold', 2200); adminStatus('레벨 → Lv.' + v + ' 적용 완료', 'good');
+  }
+  function adminApplyGold(add) {
+    const acc = G.acc; if (!acc || !isSpecialAccount(acc)) return;
+    const v = Math.max(0, Math.round(Number($('admGold').value) || 0));
+    if (add) acc.gold = (Number(acc.gold) || 0) + v; else acc.gold = v;
+    saveAcc(); renderAdminSelf(); SFX.buy();
+    if (G.modalOpen === 'modalShop') $('shopGold').textContent = fmtNum(acc.gold);
+    toast('⚙️ 골드 ' + (add ? '+' + fmtNum(v) : '→ ' + fmtNum(v)) + ' G (현재 ' + fmtNum(acc.gold) + ' G)', 'gold', 2200);
+    adminStatus('골드 ' + (add ? '추가' : '설정') + ' 완료 → ' + fmtNum(acc.gold) + ' G', 'good');
+  }
+  function adminSetDmg(reset) {
+    const acc = G.acc; if (!acc || !isSpecialAccount(acc)) return;
+    acc.adminDmgMult = reset ? 1 : clamp(Number($('admDmgMult').value) || 1, 0.1, 9999);
+    computeHero(); saveAcc(); renderAdminSelf(); SFX.buy();
+    toast('⚙️ 데미지 배율 <b>×' + acc.adminDmgMult + '</b> 적용!', 'gold', 2200); adminStatus('데미지 배율 ×' + acc.adminDmgMult + ' 적용 완료', 'good');
+  }
+  function adminSetHpMult() {
+    const acc = G.acc; if (!acc || !isSpecialAccount(acc)) return;
+    acc.adminHpMult = clamp(Number($('admHpMult').value) || 1, 0.1, 9999);
+    computeHero(); acc.hp = G.H.hpMax; acc.mp = G.H.mpMax; saveAcc(); renderAdminSelf(); SFX.buy();
+    toast('⚙️ 최대 HP ×' + acc.adminHpMult + ' 적용 · 전체 회복 (' + fmtNum(G.H.hpMax) + ')', 'gold', 2400);
+    adminStatus('최대 HP ×' + acc.adminHpMult + ' → ' + fmtNum(G.H.hpMax) + ' (풀회복)', 'good');
+  }
+  function adminFullHeal() {
+    const acc = G.acc; if (!acc || !isSpecialAccount(acc)) return;
+    computeHero(); acc.hp = G.H.hpMax; acc.mp = G.H.mpMax; saveAcc(); SFX.potion();
+    toast('💚 HP · MP 전체 회복 완료! (' + fmtNum(G.H.hpMax) + ')', 'good', 2000); adminStatus('HP · MP 전체 회복 완료', 'good');
+  }
+  function adminGrantPet(id) {
+    const acc = G.acc; if (!acc || !isSpecialAccount(acc)) return;
+    const pdef = PET_BY_ID[id]; if (!pdef) return;
+    acc.inv.pets[pdef.id] = (acc.inv.pets[pdef.id] || 0) + 1;
+    if (!acc.pet) { acc.pet = pdef.id; if (G.player) G.pet.def = pdef; }
+    computeHero(); saveAcc(); syncSkillsHud(); SFX.buy();
+    toast('🐾 <b>' + pdef.name + '</b> (' + PET_TIERS[pdef.tier].name + ') 지급 완료! (보유 ×' + acc.inv.pets[pdef.id] + ')', 'gold', 2400);
+    adminStatus('펫 지급 완료: ' + pdef.name + ' (' + PET_TIERS[pdef.tier].name + ')', 'good');
+    if (G.modalOpen === 'modalPet') renderPetModal();
+  }
+  function adminGrantAcc(id) {
+    const acc = G.acc; if (!acc || !isSpecialAccount(acc)) return;
+    const a = ACC_BY_ID[id]; if (!a) return;
+    if (!acc.inv.accessories.includes(id)) acc.inv.accessories.push(id);
+    if (!acc.equipped[a.slot]) acc.equipped[a.slot] = id;
+    computeHero(); saveAcc(); syncSkillsHud(); SFX.buy();
+    toast('💍 <b>' + a.name + '</b> 지급 완료! (' + a.slotName + ')', 'gold', 2400);
+    adminStatus('악세사리 지급 완료: ' + a.name, 'good');
+    if (G.modalOpen === 'modalBag') renderBag();
+  }
+  async function adminSendGift(kind, payload) {
+    const acc = G.acc; if (!acc || !isSpecialAccount(acc)) return;
+    const t = G.admin.target;
+    if (!t) { adminStatus('먼저 아래 접속 플레이어 목록에서 지원 대상을 선택하세요.', 'bad'); SFX.deny(); return; }
+    if (!onlineConnected()) { adminStatus('Firebase 미연결 상태에서는 선물을 보낼 수 없습니다.', 'bad'); SFX.deny(); return; }
+    const ok = await GiftService.send(t.targetId, Object.assign({ kind: kind }, payload));
+    if (!ok) { adminStatus('선물 전송 실패 — 네트워크를 확인하세요.', 'bad'); SFX.deny(); return; }
+    let desc = '';
+    if (kind === 'exp') desc = '⚡ 경험치 +' + payload.percent + '% · ' + payload.minutes + '분';
+    else if (kind === 'gold') desc = '🪙 골드 +' + fmtNum(payload.amount) + ' G';
+    else if (kind === 'pet') desc = '🐾 펫 ' + (PET_BY_ID[payload.petId] ? PET_BY_ID[payload.petId].name : payload.petId);
+    else if (kind === 'acc') desc = '💍 악세사리 ' + (ACC_BY_ID[payload.accId] ? ACC_BY_ID[payload.accId].name : payload.accId);
+    SFX.buy(); toast('🎁 <b>' + esc(t.name) + '</b> 님에게 ' + esc(desc) + ' 전송 완료!', 'gold', 2600);
+    adminStatus('🎁 ' + t.name + ' (학번 ' + t.targetId + ') 님에게 ' + desc + ' 전송 완료!', 'good');
+  }
 
   /* --------------------------------------------------- character modal */
   function openCharModal() { if (G.dead) return; SFX.click(); closeDialogue(); renderCharModal(); openModal('modalChar'); }
@@ -2195,14 +2674,14 @@
   function petBonusText(b) { return bonusText({ atkPct: b.atkPct, hpPct: b.hpPct, crit: b.crit, def: b.def, spdPct: b.spdPct }); }
   function renderPetModal() {
     const acc = G.acc; const vip = isSpecialAccount(acc);
-    const eq = acc.pet && PET_BY_ID[acc.pet] && (vip || PET_BY_ID[acc.pet].tier !== 'myth') ? PET_BY_ID[acc.pet] : null;
+    // v7: 관리자 선물로 역사 등급 펫을 받은 일반 계정도 보유 펫으로 보고 장착할 수 있다.
+    const eq = acc.pet && PET_BY_ID[acc.pet] && (acc.inv.pets[acc.pet] > 0) ? PET_BY_ID[acc.pet] : null;
     if (eq) {
       const tier = PET_TIERS[eq.tier];
       $('petEquippedInfo').innerHTML = '<div class="pi-name">' + eq.name + '<span class="pi-tier" style="background:' + tier.color + '">' + tier.name + '</span></div><div>' + eq.desc + '</div><div class="it-bonus" style="font-size:13px;margin-top:4px">' + petBonusText(eq.bonus) + '</div>';
     } else $('petEquippedInfo').innerHTML = '<div class="pi-name">장착한 펫이 없어요</div><div>펫 상점에서 알을 부화해 펫을 얻고 장착해 보세요! 펫은 전투력을 크게 올려 줍니다.</div>';
-    const owned = Object.keys(acc.inv.pets).filter(function (id) { return acc.inv.pets[id] > 0 && PET_BY_ID[id] && (vip || PET_BY_ID[id].tier !== 'myth'); });
-    const totalPets = vip ? PETS.length : PETS.filter(function (p) { return p.tier !== 'myth'; }).length;
-    $('petCount').textContent = '(' + owned.length + '종 / ' + totalPets + '종' + (vip ? '' : '') + ')';
+    const owned = Object.keys(acc.inv.pets).filter(function (id) { return acc.inv.pets[id] > 0 && PET_BY_ID[id]; });
+    $('petCount').textContent = '(' + owned.length + '종 보유)';
     if (!owned.length) $('petGrid').innerHTML = '<div class="item-row" style="grid-column:1/-1"><div class="it-main"><div class="it-desc">아직 보유한 펫이 없습니다. 수련광장의 <b>도담의 알 부화장</b>에서 알을 사서 부화해 보세요!</div></div></div>';
     else {
       const order = { myth: 0, legend: 1, epic: 2, rare: 3 };
@@ -2227,7 +2706,7 @@
   }
   function drawPetCanvases() {
     const acc = G.acc; if (!acc) return;
-    const eq = acc.pet && PET_BY_ID[acc.pet] && (isSpecialAccount(acc) || PET_BY_ID[acc.pet].tier !== 'myth') ? PET_BY_ID[acc.pet] : null;
+    const eq = acc.pet && PET_BY_ID[acc.pet] && (acc.inv.pets[acc.pet] > 0) ? PET_BY_ID[acc.pet] : null;
     if (eq) R.previewPet($('petPreviewCv'), eq, G.time); else { const c = $('petPreviewCv').getContext('2d'); c.clearRect(0, 0, $('petPreviewCv').width, $('petPreviewCv').height); }
     if (G.modalOpen === 'modalPet') Array.prototype.forEach.call($('petGrid').querySelectorAll('canvas[data-pet-cv]'), function (cv) { R.previewPet(cv, PET_BY_ID[cv.dataset.petCv], G.time); });
   }
@@ -2260,10 +2739,16 @@
     const acc = G.acc; const node = JOBS[acc.nodeId];
     $('serverModalAccount').innerHTML = '내 캐릭터: <b>Lv.' + acc.level + ' ' + esc(acc.name) + '</b> · <b>' + esc(node.name) + '</b> · 🪙 ' + fmtNum(acc.gold) + ' · 🐾 ' + H0PetName(acc) + ' <span style="margin-left:auto;color:#2f6a3a;font-size:12px">모든 서버 100% 공유 · 자동 저장됨</span>';
     $('serverModalCards').innerHTML = SERVERS.map(function (s) { return serverCardHtml(s, false, G.serverId); }).join('');
-    applyOnlineUI(); Online.refresh();
+    applyOnlineUI(); Online.refresh(); ServerConfig.refresh();
     Array.prototype.forEach.call($('serverModalCards').querySelectorAll('.server-card'), function (el) {
       el.addEventListener('click', function () {
-        const sid = +el.dataset.sid; if (sid === G.serverId) { closeModal('modalServer'); return; }
+        const sid = +el.dataset.sid;
+        if (!ServerConfig.isOpen(sid) && !isSpecialAccount(G.acc)) {
+          const sv = SERVER_BY_ID[sid]; const notice = ServerConfig.noticeOf(sid);
+          SFX.deny(); toast('🚧 <b>' + sv.title + ' ' + sv.name + '</b>은(는) <b>점검 중 (닫힘)</b>입니다.' + (notice ? '<br>' + esc(notice) : ''), 'bad', 2600);
+          return;
+        }
+        if (sid === G.serverId) { closeModal('modalServer'); return; }
         SFX.portal(); closeModal('modalServer');
         Online.stop(); G.serverId = sid; G.acc.serverId = sid; saveAcc(); Online.start(sid);
         loadZone('safe');
@@ -2536,31 +3021,32 @@
     el.addEventListener('pointerdown', function (e) {
       if (!G.layoutEditing) return;
       e.preventDefault(); e.stopPropagation();
-      const rect = el.getBoundingClientRect();
-      const startX = e.clientX, startY = e.clientY; const baseL = rect.left, baseT = rect.top;
-      const vw = window.innerWidth, vh = window.innerHeight;
-      const w = rect.width, h = rect.height;
+      const start = localPointer(e);
+      const startLeft = el.offsetLeft, startTop = el.offsetTop;
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const vp = getLocalViewport();
       try { el.setPointerCapture(e.pointerId); } catch (err) { }
       el.classList.add('dragging');
-      el.style.left = baseL + 'px'; el.style.top = baseT + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto';
+      el.style.left = startLeft + 'px'; el.style.top = startTop + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.transform = 'none';
+      let lastLeft = startLeft, lastTop = startTop;
       const move = function (ev) {
         if (ev.pointerId !== e.pointerId) return;
         ev.preventDefault();
-        const nl = clamp(baseL + (ev.clientX - startX), 2, vw - w - 2), nt = clamp(baseT + (ev.clientY - startY), 2, vh - h - 2);
-        el.style.left = nl + 'px'; el.style.top = nt + 'px';
+        const pt = localPointer(ev);
+        lastLeft = clamp(startLeft + (pt.x - start.x), 2, vp.w - w - 2);
+        lastTop = clamp(startTop + (pt.y - start.y), 2, vp.h - h - 2);
+        el.style.left = lastLeft + 'px'; el.style.top = lastTop + 'px';
       };
       const up = function (ev) {
         if (ev.pointerId !== e.pointerId) return;
         el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
         el.classList.remove('dragging');
-        const r = el.getBoundingClientRect();
+        const lvp = getLocalViewport();
         const sc = G.ctrlScale || 1;
-        const side = (r.left + r.width / 2 < vw / 2) ? 'left' : 'right';
-        const x = side === 'left' ? r.left / sc : (vw - r.right) / sc;
-        const y = (vh - r.bottom) / sc;
-        if (key === 'joy' || key === 'atk' || key === 'q' || key === 'w' || key === 'e' || key === 'dash' || key === 'pot') {
-          G.layoutEditItems[key] = { side: side, x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) };
-        }
+        const side = (lastLeft + w / 2 < lvp.w / 2) ? 'left' : 'right';
+        const x = side === 'left' ? lastLeft / sc : (lvp.w - (lastLeft + w)) / sc;
+        const y = (lvp.h - (lastTop + h)) / sc;
+        if (CTRL_KEYS.indexOf(key) >= 0) G.layoutEditItems[key] = { side: side, x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) };
         applyControlLayout();
       };
       el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
@@ -2622,7 +3108,15 @@
   $('btnCreateGo').addEventListener('click', createAccount);
   $('inpPw').addEventListener('keydown', function (e) { if (e.key === 'Enter') createAccount(); });
   $('btnServerClose').addEventListener('click', function () { SFX.click(); showScreen('title'); });
-  $('btnServerEnter').addEventListener('click', function () { unlockAudio(); SFX.portal(); enterGame(G.selServer, 'safe'); });
+  $('btnServerEnter').addEventListener('click', function () {
+    if (!ServerConfig.isOpen(G.selServer) && !isSpecialAccount(G.acc)) {
+      const sv = SERVER_BY_ID[G.selServer]; const notice = ServerConfig.noticeOf(G.selServer);
+      SFX.deny(); toast('🚧 <b>' + sv.title + ' ' + sv.name + '</b>은(는) <b>점검 중 (닫힘)</b>입니다.' + (notice ? '<br>' + esc(notice) : ''), 'bad', 2600);
+      renderServerScreen(); return;
+    }
+    unlockAudio(); SFX.portal(); enterGame(G.selServer, 'safe');
+    if (isSpecialAccount(G.acc) && !ServerConfig.isOpen(G.selServer)) toast('🔧 <b>관리자 권한</b>으로 점검 중인 서버에 입장했습니다.', 'gold', 2400);
+  });
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (b) {
     b.addEventListener('click', function () { SFX.click(); const id = b.dataset.close; if (id === 'modalShop' && G.gacha) return; closeModal(id); });
@@ -2640,6 +3134,43 @@
   $('btnMap').addEventListener('click', openMapModal);
   $('btnPvp').addEventListener('click', openPvpModal);
   $('btnSettings').addEventListener('click', openSettings);
+  // v7: 관리자 패널 버튼/조작 (특별 계정 전용)
+  $('btnAdmin').addEventListener('click', function () { openAdminModal(); });
+  $('admLevelSet').addEventListener('click', adminSetLevel);
+  $('admGoldAdd').addEventListener('click', function () { adminApplyGold(true); });
+  $('admGoldSet').addEventListener('click', function () { adminApplyGold(false); });
+  $('admDmgSet').addEventListener('click', function () { adminSetDmg(false); });
+  $('admDmgReset').addEventListener('click', function () { adminSetDmg(true); });
+  $('admHpSet').addEventListener('click', adminSetHpMult);
+  $('admHeal').addEventListener('click', adminFullHeal);
+  $('admGrantPetBtn').addEventListener('click', function () { adminGrantPet($('admGrantPet').value); });
+  $('admGrantAccBtn').addEventListener('click', function () { adminGrantAcc($('admGrantAcc').value); });
+  $('admGiftClose').addEventListener('click', function () { G.admin.target = null; renderAdminPlayers(); renderAdminGiftTarget(); SFX.click(); });
+  $('admRefreshPlayers').addEventListener('click', function () { SFX.click(); adminFetchPlayers().then(function () { if (G.modalOpen === 'modalAdmin') renderAdminPlayers(); adminStatus('실시간 접속자 목록을 갱신했습니다.', 'good'); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-admin-filter]'), function (b) {
+    b.addEventListener('click', function () {
+      G.admin.filter = b.dataset.adminFilter; SFX.click();
+      Array.prototype.forEach.call(document.querySelectorAll('[data-admin-filter]'), function (x) { x.classList.toggle('on', x === b); });
+      renderAdminPlayers();
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-gift-exp-preset]'), function (b) {
+    b.addEventListener('click', function () {
+      const parts = String(b.dataset.giftExpPreset || '100,10').split(',');
+      $('admGiftExpPct').value = parts[0] || 100; $('admGiftExpMin').value = parts[1] || 10; SFX.click();
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-gift-gold]'), function (b) {
+    b.addEventListener('click', function () { $('admGiftGold').value = b.dataset.giftGold || 100000; SFX.click(); });
+  });
+  $('admSendExp').addEventListener('click', function () {
+    adminSendGift('exp', { percent: clamp(Math.round(Number($('admGiftExpPct').value) || 100), 10, 1000), minutes: clamp(Math.round(Number($('admGiftExpMin').value) || 10), 1, 180) });
+  });
+  $('admSendGold').addEventListener('click', function () {
+    adminSendGift('gold', { amount: Math.max(1, Math.round(Number($('admGiftGold').value) || 100000)) });
+  });
+  $('admSendPet').addEventListener('click', function () { adminSendGift('pet', { petId: $('admGiftPet').value }); });
+  $('admSendAcc').addEventListener('click', function () { adminSendGift('acc', { accId: $('admGiftAcc').value }); });
   $('btnOrient').addEventListener('click', toggleOrientationQuick);
   $('btnSound').addEventListener('click', function () {
     const acc = G.acc; if (!acc) return;
@@ -2704,11 +3235,12 @@
   const joyBase = $('joyBase'), joyKnob = $('joyKnob'), joyZone = $('joyZone');
   function setJoyKnob(ox, oy) { if (joyKnob) joyKnob.style.transform = 'translate(-50%, -50%) translate(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px)'; }
   function joyMove(e) {
-    const dx = e.clientX - G.joy.startX, dy = e.clientY - G.joy.startY;
-    const len = Math.hypot(dx, dy); const R = G.joyR || 52;
-    const k = len > R ? R / len : 1;
+    const pt = localPointer(e);
+    const dx = pt.x - G.joy.startX, dy = pt.y - G.joy.startY;
+    const len = Math.hypot(dx, dy); const R0 = G.joyR || 52;
+    const k = len > R0 ? R0 / len : 1;
     const ox = dx * k, oy = dy * k;
-    G.joy.x = ox / R; G.joy.y = oy / R;
+    G.joy.x = ox / R0; G.joy.y = oy / R0;
     const m = G.joyKnobMax || 42;
     setJoyKnob(G.joy.x * m, G.joy.y * m);
   }
@@ -2717,7 +3249,8 @@
     if (G.screen !== 'game' || G.modalOpen || G.dialogue || G.dead) return;
     if (G.joy.active) return;
     e.preventDefault();
-    G.joy.active = true; G.joy.id = e.pointerId; G.joy.startX = e.clientX; G.joy.startY = e.clientY;
+    const pt = localPointer(e);
+    G.joy.active = true; G.joy.id = e.pointerId; G.joy.startX = pt.x; G.joy.startY = pt.y;
     G.joy.x = 0; G.joy.y = 0;
     try { (e.currentTarget || joyBase).setPointerCapture(e.pointerId); } catch (err) { }
     if (joyBase) joyBase.classList.add('on');
@@ -2759,7 +3292,8 @@
   const canvasEl = $('game');
   canvasEl.addEventListener('pointerdown', function (e) {
     if (G.screen !== 'game' || G.dead || G.modalOpen || G.dialogue) return;
-    const wp = R.screenToWorld(e.offsetX, e.offsetY);
+    const lp = localPointer(e);
+    const wp = R.screenToWorld(lp.x - (canvasEl.offsetLeft || 0), lp.y - (canvasEl.offsetTop || 0));
     const p = G.player;
     let best = null, bd = 150;
     forEachTarget(function (t, k) { const tp = targetPoint(t, k); const d = Math.hypot(tp.x - wp.x, tp.y - wp.y); if (d < bd) { bd = d; best = { t: t, k: k }; } });
@@ -2815,7 +3349,7 @@
 
   window.addEventListener('resize', function () { applyOrientation(); applyControlLayout(); R.resize(); });
   window.addEventListener('orientationchange', function () { setTimeout(function () { applyOrientation(); applyControlLayout(); R.resize(); }, 120); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden) saveAcc(); else Online.putNow(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) saveAcc(); else { Online.putNow(); GiftService.poll(); } });
   window.addEventListener('pagehide', function () { Online.remove(G.serverId); saveAcc(); onlineBeaconLeave(); });
   window.addEventListener('beforeunload', function () { Online.remove(G.serverId); });
   /* 페이지 이탈 시 keepalive DELETE 요청을 한 번 더 확실하게 보낸다 */
@@ -2826,8 +3360,10 @@
   /* ============================================================ LOOP */
   let lastT = performance.now();
   function frame(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
-    lastT = now; G.time += dt; G.frameNo++;
+    let dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+    lastT = now;
+    if (G.hitStop > 0) { G.hitStop = Math.max(0, G.hitStop - dt); dt *= 0.18; }
+    G.time += dt; G.frameNo++;
     if (G.screen === 'game') {
       const paused = !!G.modalOpen || !!G.dialogue || G.dead || !!G.layoutEditing;
       if (!paused) { try { update(dt); } catch (err) { console.error(err); } }
@@ -2842,6 +3378,11 @@
     else if (G.modalOpen === 'modalPet' && G.frameNo % 2 === 0) drawPetCanvases();
     else if (G.modalOpen === 'modalMap' && G.frameNo % 8 === 0) { try { renderMapModal(); } catch (e) { } }
     else if (G.modalOpen === 'modalPvp' && G.frameNo % 20 === 0) { try { renderPvpModal(); } catch (e) { } }
+    if (G.modalOpen === 'modalAdmin' && G.frameNo % 75 === 0) {
+      try { renderAdminSelf(); } catch (e) { }
+      adminFetchPlayers().then(function () { if (G.modalOpen === 'modalAdmin') renderAdminPlayers(); });
+      ServerConfig.refresh();
+    }
     if (G.modalOpen === 'modalPvp' && G.frameNo % 300 === 0) refreshPvpRemote().then(function () { if (G.modalOpen === 'modalPvp') renderPvpModal(); });
     if (G.modalOpen === 'modalGacha' && G.gacha && G.gacha.pet && G.gacha.stage === 'reveal' && G.frameNo % 2 === 0) R.previewPet($('gachaPetCv'), G.gacha.pet, G.time);
     requestAnimationFrame(frame);
@@ -2901,6 +3442,15 @@
     AccountStore.ensureSeed();
     AccountStore.syncAll();  // v6: 클라우드 계정과 병합 · 시드/오프라인 계정 업로드
     Online.init();
+    ServerConfig.ensureLocal();
+    if (onlineConnected()) {
+      ServerConfig.refresh();
+      setInterval(function () { GiftService.poll(); }, CFG.GIFT_POLL_MS || 1500);
+      setInterval(function () {
+        if (G.screen === 'game' || G.screen === 'server' || G.modalOpen === 'modalServer' || G.modalOpen === 'modalAdmin') ServerConfig.refresh();
+      }, CFG.SERVER_CONFIG_POLL_MS || 2200);
+    }
+    applyOrientation();
     applyControlLayout();
     initSplash();
     R.setup($('game'));
@@ -2929,7 +3479,17 @@
         fanfare: G.fanfare, sfxStats: { advances: SFX._stats.advance.slice(), jecheon: SFX._stats.jecheon.slice(), okhwang: SFX._stats.okhwang.slice(), lastFanfare: SFX._stats.lastFanfare, bgm: SFX._stats.bgm.slice(), gacha: SFX._stats.gacha.slice() },
         canvas: { w: R.vw, h: R.vh, scale: R.scale, viewW: R.viewW, viewH: R.viewH },
         accounts: Object.keys(AccountStore.readAll()).length,
-        versionUI: '6.0.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        versionUI: '7.0.0', bgm: SFX.getBgmTrack(), bgmHistory: SFX._stats.bgm.slice(-8),
+        adminButtonVisible: !!(document.getElementById('btnAdmin') && !document.getElementById('btnAdmin').classList.contains('hidden')),
+        admin: { filter: G.admin.filter, target: G.admin.target ? Object.assign({}, G.admin.target) : null, players: (G.admin.players || []).map(function (p) { return { name: p.name, studentId: p.studentId, serverId: p.serverId, serverLabel: p.serverLabel, level: p.level, jobName: p.jobName, zone: p.zone }; }) },
+        serverConfig: JSON.parse(JSON.stringify(G.serverConfig || {})),
+        serverOpen: ServerConfig.isOpen(G.serverId),
+        expBuff: G.acc && G.acc.expBuff ? { v: G.acc.expBuff.v, until: G.acc.expBuff.until, active: Date.now() < G.acc.expBuff.until } : null,
+        adminDmgMult: G.acc ? (G.acc.adminDmgMult || 1) : 1, adminHpMult: G.acc ? (G.acc.adminHpMult || 1) : 1,
+        giftsApplied: (G.giftsApplied || []).slice(-12), decals: G.decals ? G.decals.length : 0, hitStop: G.hitStop || 0,
+        bodyClasses: document.body.className,
+        localViewport: getLocalViewport(),
+        controlsLocal: (function () { const out = {}; CTRL_KEYS.forEach(function (k) { const el = $(CTRL_DEFS[k].sel.slice(1)); if (!el) return; out[k] = { left: el.offsetLeft, top: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; }); return out; })(),
         online: { connected: onlineConnected(), count: Online.counts[G.serverId] || 0, text: onlineStatusText(Online.counts[G.serverId] || 0), clientId: Online.clientId, counts: Object.assign({}, Online.counts), tracking: Online.tracking, remotePlayers: Online.snapshot(), pvpRemote: (G.pvpRemote || []).map(function (p) { return { id: p.id, name: p.name, jobId: p.jobId, level: p.level, rating: p.rating }; }) },
         tutorial: G.acc && G.acc.tutorial ? { active: !!G.acc.tutorial.active, step: G.acc.tutorial.step || 0, moved: Math.round(G.acc.tutorial.moved || 0), hits: G.acc.tutorial.hits || 0, done: !!G.acc.tutorial.done, skipped: !!G.acc.tutorial.skipped } : null,
         specialAccount: isSpecialAccount(G.acc), layout: G.settings.layout, layoutEditing: !!G.layoutEditing, ctrlScale: G.ctrlScale,
@@ -2938,7 +3498,7 @@
         splash: !G.splashDone, gacha: G.gacha ? { eggId: G.gacha.eggId, stage: G.gacha.stage, tier: G.gacha.tier, pet: G.gacha.pet ? G.gacha.pet.id : null } : null,
       };
     },
-    version: '6.0.0',
+    version: '7.0.0',
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
